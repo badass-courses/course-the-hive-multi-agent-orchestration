@@ -1,0 +1,18 @@
+{
+  "name": "course-the-hive-multi-agent-orchestration",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Build and operate multi-agent systems using cmux as the control plane — visible, steerable, auditable fleet orchestration from your terminal.",
+  "workspaces": [
+    "explorations/*"
+  ],
+  "scripts": {
+    "lat": "lat",
+    "lat:check": "lat check",
+    "lat:search": "lat search"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "lat.md": "*"
+  }
+}

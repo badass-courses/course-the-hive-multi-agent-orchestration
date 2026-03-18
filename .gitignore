@@ -1,0 +1,5 @@
+node_modules/
+.pi/course-log.jsonl
+lat.md/.cache/
+*.tsbuildinfo
+dist/

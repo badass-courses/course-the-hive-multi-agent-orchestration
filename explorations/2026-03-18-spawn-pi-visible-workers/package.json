@@ -1,0 +1,13 @@
+{
+  "name": "spawn-pi-visible-workers",
+  "private": true,
+  "version": "0.0.0",
+  "scripts": {
+    "start": "bun run src/index.ts"
+  },
+  "dependencies": {
+    "@mariozechner/pi-coding-agent": "*",
+    "@mariozechner/pi-tui": "*",
+    "@sinclair/typebox": "*"
+  }
+}
