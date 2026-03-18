@@ -33,6 +33,26 @@ The spec was synthesized from 7+ repos: dmux, pi-coordination, pi-boomerang, jid
 6. **Execute-and-collapse** (pi-boomerang) — token efficiency for workers
 7. **Polling/dispatch/monitor** (jido_symphony) — battle-tested OTP patterns
 
+## Fork-Bomb Post-Mortem — Prior Context
+
+**Type:** context
+**Date:** 2026-03-18 (from prior session at `~/`)
+
+The cmux extension triggered a recursive spawn loop before this course started. Root cause: helper `pi -p` subprocesses (session naming, turn summaries) loaded without `--no-extensions`, each child reloaded the cmux extension, spawned more children. Classic fork bomb.
+
+**Three-layer fix now in place:**
+1. `--no-extensions` + `--no-session` on every helper spawn
+2. `PI_CMUX_CHILD=1` env guard — children bail at extension entry
+3. State resets on `session_start` and `session_shutdown`
+
+**Course relevance:** This is exactly the problem the spec's `PI_CMUX_ROLE=worker` mode solves at scale. Workers keep all visibility (sidebar, notifications, tool activity) but skip subprocess-spawning features. The fork-bomb defense becomes a lesson about recursive agent spawning — the most basic failure mode of multi-agent systems.
+
+**Notification lifecycle refined:**
+- Ripped out 30-second "interaction window" — interaction recency ≠ focus
+- Now: always notify on `agent_end`, instantly clear on `input` event
+- Sidebar = quiet signal (visible from other workspaces), notification = loud signal
+- This attention model is the foundation the fleet dashboard builds on
+
 ## Architecture Decision: Extend pi-cmux, Don't Fork
 
 **Type:** decision
