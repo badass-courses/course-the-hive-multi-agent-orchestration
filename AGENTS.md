@@ -11,6 +11,22 @@
 | **joelclaw** | `~/Code/joelhooks/joelclaw/` | Prior art — personal AI infrastructure monorepo, hexagonal arch, system-bus, gateway, sandboxed execution, Restate workflows |
 | **atproto-agent-network** | `~/Code/joelhooks/atproto-agent-network/` | Prior art — decentralized agent communication on Cloudflare, Pi-powered autonomous agents, alarm-driven loops |
 
+# Two-repo workflow
+
+This course project and `pi-cmux` are tightly coupled:
+
+```
+course-the-hive (this repo)              pi-cmux (implementation target)
+  research/        → spec                  cmux.ts        → the extension
+  explorations/    → prototypes            AGENTS.md      → points here
+  lat.md/          → design decisions      skills/        → consumer docs
+  content/         → lessons               package.json   → the package
+```
+
+**Flow:** Explore here → prototype in `explorations/` → prove the pattern → merge into `pi-cmux/cmux.ts` → document in `lat.md/build-log.md` → mine the build for lessons in `content/`.
+
+Both repos have AGENTS.md files that cross-reference each other. If you're working in pi-cmux, read `~/Code/badass-courses/course-the-hive-multi-agent-orchestration/research/00-OVERVIEW.md` for the full vision. If you're working here, read `~/Code/joelhooks/pi-cmux/AGENTS.md` for the implementation state.
+
 # Content pipeline
 
 This course delivers through the **gremlin structured tutorial loader** in the gremlin monorepo. See the-claw's AGENTS.md for the full pipeline docs — same pattern applies here.
