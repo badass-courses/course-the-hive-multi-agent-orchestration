@@ -6,6 +6,7 @@ Managed by [lat.md](https://www.npmjs.com/package/lat.md). Install with `npm i -
 - [[architecture]] — 5-layer stack: cmux → pi → cmux extension → pi-tasks → orchestrator
 - [[course-design]] — Course structure, outline, scaffolding strategy, the causal chain
 - [[build-log]] — Design decisions and insights (the garden, not a raw log)
+- [[agent-team]] — Watchdog + Gardener background agents, knowledge graph engine
 
 ## Implementation Target
 

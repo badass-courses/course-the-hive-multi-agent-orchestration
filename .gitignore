@@ -3,3 +3,22 @@ node_modules/
 lat.md/.cache/
 *.tsbuildinfo
 dist/
+
+# Background agent state (runtime, not source)
+.groom/watchdog-activity.jsonl
+.groom/watchdog-snapshot.jsonl
+.groom/watchdog-loop.sh
+.groom/watchdog-system.md
+.groom/watchdog-system-compact.md
+.groom/watchdog.log
+.groom/watchdog-last-hash
+.groom/watchdog-session/
+.groom/gardener-inbox.jsonl
+.groom/gardener-loop.sh
+.groom/gardener-system.md
+.groom/gardener.log
+.groom/gardener-last-run
+.groom/gardener-session/
+.groom/sessions.count
+.groom/reports/
+.groom/graph.json

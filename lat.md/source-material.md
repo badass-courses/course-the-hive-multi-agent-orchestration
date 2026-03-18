@@ -32,7 +32,7 @@ Repos mined for patterns (documented in `research/07-PATTERNS-STOLEN.md`):
 
 ## Existing Implementation
 
-The pi-cmux extension already exists at `/Users/joel/Code/joelhooks/pi-cmux/cmux.ts` (~500 lines). It covers:
+The pi-cmux extension already exists at `/Users/joel/Code/joelhooks/pi-cmux/cmux.ts` (~1180 lines). It covers:
 
 - Sidebar status (Running/Idle/Needs input) via lifecycle hooks
 - Session naming via cheap haiku subprocess

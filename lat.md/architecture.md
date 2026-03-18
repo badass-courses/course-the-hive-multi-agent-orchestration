@@ -20,6 +20,7 @@ The physical substrate. Already exists as a macOS app.
 - Workspaces, panes, surfaces as first-class objects with refs (`workspace:1`, `surface:3`)
 - `new-workspace --cwd <path> --command <cmd>` spawns a pi session in one call
 - `read-screen` observes any surface; `send` injects text into any surface
+- **v2 JSON protocol** — full parity with v1 CLI (workspace.create, pane.create, surface.split, etc). All v1 commands route through v2 internally. Future optimization path for high-throughput fleet operations via persistent socket instead of subprocess exec per call.
 
 ## Layer 1: Pi (Agent Runtime)
 
@@ -30,19 +31,30 @@ Each workspace runs an independent pi process.
 - **Extension API** — 30+ lifecycle events, tool registration, EventBus
 - **Session management** — fork, navigate tree, compact, export
 
-## Layer 2: cmux Extension (Bridge) — EXISTS
+## Layer 2: cmux Extension (Bridge) — EXISTS + FLEET TOOLS (Phase 1)
 
-The current `pi-cmux` extension. Bridges pi ↔ cmux. Handles:
+The `pi-cmux` extension. Bridges pi ↔ cmux. 1199 lines, two modes:
 
-- Sidebar status (Running/Idle/Needs input)
-- Session naming via haiku subprocess
-- Live tool activity display
+**Shared (all sessions):**
+- Sidebar status (Running/Idle/Needs input) with heartbeat timer
+- Session naming via haiku subprocess (inflection-point renames)
+- Live tool activity display in sidebar
 - Turn summary generation
-- Notification lifecycle + peon-ping
-- Three tools: `cmux`, `cmux_status`, `cmux_notify`
-- Worker mode (`PI_CMUX_ROLE=worker`)
+- Focus-aware notifications via `cmux identify` + peon-ping
+- Three base tools: `cmux`, `cmux_status`, `cmux_notify`
+- Worker mode (`PI_CMUX_ROLE=worker`) — keeps visibility, blocks spawning
 
-**This is what we extend.** New tools: `spawn_pi`, `read_agent`, `send_agent`, `kill_agent`. Fleet tracker state. RPC worker pool management.
+**Orchestrator only (`!IS_WORKER`):**
+- `spawn_pi` — launch a worker agent in a cmux workspace (hive pattern)
+- `read_agent` — read a worker's terminal output via `cmux read-screen`
+- `send_agent` — steer a worker mid-flight via `cmux send`
+- `kill_agent` — abort a worker (Ctrl-C + exit + optional workspace close)
+- `list_agents` — show fleet status (id, workspace, model, status, elapsed)
+- Fleet tracker: `Map<string, AgentInfo>`, MAX_AGENTS=5 (env-configurable)
+- Hive workspace: first worker creates `🐝 hive`, subsequent workers split into it
+- Session cleanup: `session_shutdown` kills all agents, closes hive workspace
+
+**Phase 1→2 gap: completion detection.** Workers complete silently — their pi-cmux fires `agent_end` (sidebar + notification) but the orchestrator has no programmatic hook. Manual `read_agent` works but LLMs can't self-poll. Phase 2 needs automated polling in extension code (setInterval reading worker surfaces) to bridge spawning → dashboard.
 
 ## Layer 3: pi-tasks (Orchestration Logic) — EXTEND
 
@@ -71,6 +83,22 @@ The human's primary session with all tools from layers 2-3:
 
 The orchestrator is an agent with tools, not a script. `spawn_workers`, `check_status`, `broadcast`, `escalate_to_user` are LLM-callable tools. The LLM decides when to spawn, intervene, or escalate.
 
+## Knowledge Graph Nodes
+
+The course maps to 7 seed nodes in the DataScript graph (`src/graph/`):
+
+| Node | Type | Layer | Phase | Summary |
+|------|------|-------|-------|---------|
+| cmux-fabric | spine | 0 | — | Terminal multiplexer as agent substrate |
+| pi-runtime | spine | 1 | — | Pi as the agent runtime |
+| spawn-pi | spine | 2 | 1 | Launch visible workers in cmux workspaces |
+| fleet-visibility | explorable | 2 | 2 | Monitor agents across workspaces |
+| shared-coordination | explorable | 3 | 3 | Task DAGs, shared stores, auto-cascade |
+| rpc-workers | explorable | 2 | 4 | Headless workers via pi --mode rpc |
+| autonomous-orchestration | capstone | 4 | 5 | Supervisor loops, boomerang, phase pipelines |
+
+See [[agent-team]] for the graph engine and background agents that maintain it.
+
 ## Agent Identity
 
 Each spawned agent gets a UUID short prefix. This ID traces through:
@@ -90,3 +118,51 @@ Single key across all layers.
 | Cost | One workspace per agent | No workspace overhead |
 | Limit | ~5-8 practical | 20+ concurrent practical |
 | Example | "Refactor auth system" | "Lint these 15 files" |
+
+## Two Rendering Surfaces (discovered 2026-03-18)
+
+Fleet visibility needs to bridge two separate rendering layers that don't currently know about each other:
+
+### 1. cmux sidebar — Cross-Workspace Broadcast
+- pi-cmux renders ALL status through `cmux sidebar <key> <value>` CLI calls
+- Visible from any workspace (switch workspaces, see other agents' sidebar)
+- Per-workspace: each agent shows its OWN status (Running/Idle/Needs input, tool activity, session name)
+- ~1199 lines of extension code (grew from ~760 during attention model refinement → ~1199 with fleet tools), zero Pi UI APIs used
+
+### 2. Pi TUI Widget — In-Session Aggregate View
+- Pi's `ctx.ui.setWidget()` API renders inline in the current session
+- Only visible in the session that registered it
+- The gremlin extension demonstrates this: phase indicator, agent team dots (●W ●G), lat check status
+- Also: `pi.sendMessage()` injects messages into the session (gardener reports use this)
+
+### Why This Matters for Fleet Dashboard
+The fleet dashboard is the first feature that needs BOTH surfaces:
+- **Each worker** broadcasts its status to cmux sidebar (already works via pi-cmux)
+- **The orchestrator** aggregates all workers' status into a widget in ITS session (new — requires Pi UI APIs pi-cmux doesn't use yet)
+- **Fleet alerts** (completions, failures, stuck agents) arrive via `pi.sendMessage()` into the orchestrator session
+
+This means pi-cmux will need to adopt Pi's widget/message APIs alongside its existing cmux CLI rendering. The gremlin extension's `renderWidget()` + `sendMessage()` patterns are the template.
+
+## Per-Workspace Attention Contract (stabilized 2026-03-18)
+
+The attention model is now a clean two-state system with explicit transitions:
+
+```
+┌─────────────┐    agent_end     ┌───────────────┐    pi.on("input")   ┌──────────────┐
+│   Running   │ ──────────────→  │  Needs Input  │  ────────────────→  │     Idle     │
+│  (green ●)  │                  │  (blue 🔔)    │                     │   (gray ○)   │
+└─────────────┘                  └───────────────┘                     └──────────────┘
+      ↑                                                                       │
+      └───────────────────── before_agent_start ──────────────────────────────┘
+```
+
+**Signals per transition:**
+- **Running:** sidebar status only (quiet)
+- **Needs Input:** sidebar + macOS notification + peon-ping (loud)
+- **Idle:** clear sidebar + clear notifications (reset)
+
+**Key design choice (updated):** Focus detection returned via `cmux identify` — checks if `caller.surface_ref === focused.surface_ref`. Third iteration: (1) 30s interaction window → (2) always-notify → (3) precise cmux focus check. Notifications now suppressed ONLY when the user is literally looking at the surface. For fleet: each worker checks its own focus independently.
+
+**Platform gotcha:** cmux has a built-in `claude_code` status key. Extensions must call `clearBuiltinStatus()` on every `setStatus()` to prevent collision.
+
+This per-workspace contract is the foundation for fleet aggregation — the orchestrator will poll or subscribe to all workspace sidebar states.

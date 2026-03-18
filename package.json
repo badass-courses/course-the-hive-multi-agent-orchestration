@@ -11,7 +11,9 @@
     "lat:check": "lat check",
     "lat:search": "lat search"
   },
-  "dependencies": {},
+  "dependencies": {
+    "datascript": "^1.7.8"
+  },
   "devDependencies": {
     "lat.md": "*"
   }
