@@ -1,0 +1,8 @@
+---
+title: The Fork Bomb
+description: Why spawning agents that spawn agents is the first failure mode — and the three-layer defense that prevents it.
+support: high
+type: concept
+---
+
+> Stub — The real fork-bomb post-mortem. Helper pi subprocesses loaded without --no-extensions, each child reloaded cmux extension, spawned more children. Three-layer fix: --no-extensions on helpers, PI_CMUX_CHILD env guard, PI_CMUX_ROLE=worker mode. This is the foundation everything in Module 1 builds on. The most basic multi-agent failure mode.

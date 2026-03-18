@@ -1,0 +1,8 @@
+---
+title: Shell Escaping Nightmares
+description: "When your prompt contains ! and zsh interprets it as history expansion — the real-world debugging story that led to temp files and @file syntax."
+support: high
+type: build
+---
+
+> Stub — The actual debugging session: inline prompt → zsh history expansion on ! → single-quote escaping → still fails → set +H → still fails → write prompt to temp file → pi @file reads it clean. The lesson: agent-to-agent communication through shell boundaries is a minefield. The pattern: avoid the shell entirely, use files as the message bus.

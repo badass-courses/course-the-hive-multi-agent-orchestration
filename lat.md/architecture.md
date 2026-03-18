@@ -35,7 +35,7 @@ Each workspace runs an independent pi process.
 
 ## Layer 2: cmux Extension (Bridge) — EXISTS + FLEET TOOLS (Phase 1)
 
-The `pi-cmux` extension. Bridges pi ↔ cmux. 1199 lines, two modes:
+The `pi-cmux` extension. Bridges pi ↔ cmux. 1194 lines, two modes:
 
 **Shared (all sessions):**
 - Sidebar status (Running/Idle/Needs input) with heartbeat timer
@@ -47,16 +47,16 @@ The `pi-cmux` extension. Bridges pi ↔ cmux. 1199 lines, two modes:
 - Worker mode (`PI_CMUX_ROLE=worker`) — keeps visibility, blocks spawning
 
 **Orchestrator only (`!IS_WORKER`):**
-- `spawn_pi` — launch a worker agent in a cmux workspace (hive pattern)
+- `spawn_pi` — split a visible worker pane in the current workspace (prompt via @file, interactive TUI, pane resizing)
 - `read_agent` — read a worker's terminal output via `cmux read-screen`
 - `send_agent` — steer a worker mid-flight via `cmux send`
-- `kill_agent` — abort a worker (Ctrl-C + exit + optional workspace close)
+- `kill_agent` — abort a worker (Ctrl-C → exit → close-surface, always cleans up pane)
 - `list_agents` — show fleet status (id, workspace, model, status, elapsed)
 - Fleet tracker: `Map<string, AgentInfo>`, MAX_AGENTS=5 (env-configurable)
-- Hive workspace: first worker creates `🐝 hive`, subsequent workers split into it
-- Session cleanup: `session_shutdown` kills all agents, closes hive workspace
+- Spawn mechanics: `new-pane --type terminal --direction right` + `resize-pane -L --amount 40`. Prompt → temp .md file → `@file` ref → single chained `cd && pi; rm` command via `cmux send`.
+- Session cleanup: `session_shutdown` kills all agents, clears fleet
 
-**Phase 1→2 gap: completion detection.** Workers complete silently — their pi-cmux fires `agent_end` (sidebar + notification) but the orchestrator has no programmatic hook. Manual `read_agent` works but LLMs can't self-poll. Phase 2 needs automated polling in extension code (setInterval reading worker surfaces) to bridge spawning → dashboard.
+**Completion detection (LIVE).** Polling loop runs alongside the LLM — `setInterval(5s)` reads last 5 lines of each worker surface via `read-screen`. Two-condition detection: (1) Pi footer visible (`$0.175` cost pattern) WITHOUT spinner chars (`⠋⠙⠹...` or Working/Thinking) = pi at input prompt, agent finished its turn; (2) fallback: bare shell prompt (`❯` or `$` alone on line) = pi exited to shell. Critical fix (`cab575e`): original regex assumed workers exit to shell, but interactive workers stay in Pi's TUI — they never show a shell prompt during normal operation. You have to read the TUI rendering to detect idle state. When detected: marks agent idle, fires `pi.sendMessage({customType:"agent-completion", triggerTurn:true})` into the orchestrator session. The `triggerTurn` flag wakes the LLM — infrastructure-initiated turns, not LLM-initiated polls. 15s grace period after spawn for pi boot. Self-stops when fleet is empty. This is pi-cmux's first use of Pi's message API (previously sidebar-only).
 
 ## Layer 3: pi-tasks (Orchestration Logic) — EXTEND
 
@@ -118,8 +118,8 @@ Visible workers for complex tasks, headless RPC workers for cheap parallel bulk 
 | | Visible (spawn-pi) | Headless (RPC) |
 |---|---|---|
 | Use case | Complex tasks needing observation | Simple parallel tasks |
-| Visibility | Full cmux workspace, switchable | Invisible, results via dashboard |
-| Cost | One workspace per agent | No workspace overhead |
+| Visibility | Same-workspace pane split, directly observable | Invisible, results via dashboard |
+| Cost | One pane per agent (same workspace) | No workspace overhead |
 | Limit | ~5-8 practical | 20+ concurrent practical |
 | Example | "Refactor auth system" | "Lint these 15 files" |
 
@@ -134,7 +134,7 @@ Visible from any workspace — the quiet signal that doesn't require switching c
 - pi-cmux renders ALL status through `cmux sidebar <key> <value>` CLI calls
 - Visible from any workspace (switch workspaces, see other agents' sidebar)
 - Per-workspace: each agent shows its OWN status (Running/Idle/Needs input, tool activity, session name)
-- ~1199 lines of extension code (grew from ~760 during attention model refinement → ~1199 with fleet tools), zero Pi UI APIs used
+- ~1194 lines of extension code (grew from ~760 during attention model refinement → ~1199 with fleet tools → ~1194 after hive workspace simplification)
 
 ### 2. Pi TUI Widget — In-Session Aggregate View
 
@@ -146,12 +146,12 @@ Only visible inside the orchestrator session — the rich, detailed fleet view.
 - Also: `pi.sendMessage()` injects messages into the session (gardener reports use this)
 
 ### Why This Matters for Fleet Dashboard
-The fleet dashboard is the first feature that needs BOTH surfaces:
+The fleet dashboard needs BOTH surfaces:
 - **Each worker** broadcasts its status to cmux sidebar (already works via pi-cmux)
-- **The orchestrator** aggregates all workers' status into a widget in ITS session (new — requires Pi UI APIs pi-cmux doesn't use yet)
-- **Fleet alerts** (completions, failures, stuck agents) arrive via `pi.sendMessage()` into the orchestrator session
+- **The orchestrator** aggregates all workers' status into a widget in ITS session (Phase 2 — requires `ctx.ui.setWidget()` which pi-cmux doesn't use yet)
+- **Fleet alerts** (completions, failures, stuck agents) arrive via `pi.sendMessage()` into the orchestrator session — **BRIDGED** by completion polling (`pi.sendMessage({customType:"agent-completion", triggerTurn:true})`)
 
-This means pi-cmux will need to adopt Pi's widget/message APIs alongside its existing cmux CLI rendering. The gremlin extension's `renderWidget()` + `sendMessage()` patterns are the template.
+The completion polling loop (`6f9387e`) crossed the first bridge: pi-cmux now uses `pi.sendMessage()` to wake the orchestrator when workers finish. Remaining: `ctx.ui.setWidget()` for the aggregate dashboard view. The gremlin extension's `renderWidget()` pattern is the template for that.
 
 ## Per-Workspace Attention Contract (stabilized 2026-03-18)
 

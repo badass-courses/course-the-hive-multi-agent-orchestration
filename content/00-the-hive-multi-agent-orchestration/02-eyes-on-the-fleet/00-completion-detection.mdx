@@ -1,0 +1,8 @@
+---
+title: Completion Detection
+description: "The gap between 'tools the LLM calls' and 'infrastructure that runs alongside the LLM' — a polling loop that watches workers and notifies the orchestrator."
+support: medium
+type: build
+---
+
+> Stub — The gardener's insight: workers complete silently. The orchestrator has no hook. Build the completion polling loop: setInterval every 5s, cmuxSafe read-screen on each agent surface, detect pi footer without spinner = idle, pi.sendMessage with triggerTurn:true. Grace period for pi boot. Self-stopping when fleet is empty. The key distinction: this is infrastructure, not a tool.

@@ -1,0 +1,17 @@
+{
+  "nextId": 2,
+  "tasks": [
+    {
+      "id": "1",
+      "subject": "Create Module 0-2 lesson stubs with frontmatter",
+      "description": "Create the lesson file structure for the first 3 modules based on today's build. Frontmatter + 1-line stub per lesson. This is the outline — get the filesystem shape right, iterate from there.\n\nModule 0: The Terminal Fabric\n- 00: cmux concepts (workspaces, surfaces, refs, tree)\n- 01: pi-cmux extension anatomy (sidebar, lifecycle hooks, worker mode)\n- 02: the fork-bomb story (recursive spawning, three-layer defense)\n\nModule 1: Spawning Workers  \n- 00: your first spawn (spawn_pi tool, watching it work)\n- 01: the fleet lifecycle (read_agent, send_agent, kill_agent)\n- 02: shell escaping and other nightmares (zsh !, temp files, @file)\n- 03: when elaborate designs collapse (hive workspace → just split a pane)\n\nModule 2: Eyes on the Fleet\n- 00: completion detection (tools vs infrastructure, polling loop)\n- 01: the attention model (sidebar=quiet, notification=loud, focus detection)\n- 02: fleet dashboard widget (TUI widget, Phase 2 preview)",
+      "status": "completed",
+      "activeForm": "Creating lesson stubs",
+      "metadata": {},
+      "blocks": [],
+      "blockedBy": [],
+      "createdAt": 1773878262614,
+      "updatedAt": 1773878372493
+    }
+  ]
+}

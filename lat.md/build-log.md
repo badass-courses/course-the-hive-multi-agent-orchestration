@@ -97,6 +97,22 @@ Uses bash loops (not cmux workspaces) for resilience. Upgrading to spawn_pi is f
 
 See [[agent-team]] for the full architecture.
 
+## Phase 1 Live: spawn_pi Working End-to-End
+
+**Type:** milestone
+**Date:** 2026-03-18
+
+spawn_pi, read_agent, send_agent, kill_agent, list_agents all working. First real multi-agent work: orchestrator fixed source-material.md + architecture.md while a spawned worker fixed course-design.md in parallel. All 25 lat check errors resolved.
+
+**Cmux gotchas discovered:**
+1. `new-workspace` surfaces aren't writable terminals (need `new-pane --type terminal`)
+2. `--workspace` flag unreliable for CLI-created workspaces (must `select-workspace` first)
+3. Model needs explicit provider prefix (`anthropic/claude-opus-4-6`)
+4. `rename-workspace` with invalid ref silently renames wrong workspace
+5. `--print` mode shows no streaming — switched to interactive mode for visible workers
+
+**Gardener's key insight:** Completion detection is the Phase 1→2 bridge. Workers complete silently. The orchestrator needs a `setInterval` polling loop that reads worker surfaces, detects idle state, and fires `pi.sendMessage()` — infrastructure that runs alongside the LLM, not a tool the LLM calls.
+
 ## Two Rendering Surfaces Discovery
 
 **Type:** insight
@@ -143,12 +159,12 @@ User types  → sidebar: "Idle" (gray)        | clear all notifications
 
 **Extension size:** cmux.ts is now 1184 lines (up from ~760 at first exploration). Growth is in lifecycle hooks and notification refinement, not new tools yet.
 
-## Phase 1 Implemented: Fleet Tools in cmux.ts (uncommitted)
+## Phase 1 Implemented: Fleet Tools in cmux.ts
 
 **Type:** decision
 **Date:** 2026-03-18
 
-456 new lines added to cmux.ts (uncommitted working code). Phase 1 of the incremental plan is implemented:
+456 new lines added to cmux.ts (committed as `eed79e2`). Phase 1 of the incremental plan is implemented:
 
 **Five tools registered (orchestrator only, gated by `!IS_WORKER`):**
 1. `spawn_pi` — Launch a worker pi agent in a cmux workspace
@@ -183,3 +199,108 @@ User types  → sidebar: "Idle" (gray)        | clear all notifications
 - Fleet state is in-memory only — no persistence, no cross-session sharing
 
 **AGENTS.md cross-reference:** pi-cmux now has its own AGENTS.md (commit `57c60c8`) pointing back to course-the-hive's research/ spec. The two-repo workflow is formally connected.
+
+## spawn_pi Reliability Hardening (Uncommitted)
+
+**Type:** decision
+**Date:** 2026-03-18
+
+Three targeted fixes to spawn_pi after live usage revealed spec assumptions that didn't survive contact with reality:
+
+**1. Prompt via temp file (shell escaping fix)**
+
+The spec (02-SPAWN-PI.md) assumed `JSON.stringify(prompt)` as a trailing arg. Complex prompts with quotes, newlines, markdown code fences broke shell escaping when sent through `cmux send`. Fix: write prompt to `.pi-worker-<agentId>.md`, pass via Pi's `@file` syntax, clean up with `; rm -f`. Added `writeFileSync` import.
+
+**2. Interactive mode replacing --print**
+
+The spec assumed `--print` (non-interactive) mode. Reality: `--print` shows no streaming output, making workers invisible — you can't observe what they're doing via `read-screen`. Fix: removed `--print`, workers run as full interactive pi sessions with TUI. This means workers are real visible agents you can switch to and watch.
+
+**3. Pane resizing for hive layout**
+
+Workers spawned in the hive workspace were using default sizing (50/50 split). Fix: after `new-pane --type terminal`, extract `pane:N` ref and call `resize-pane --pane <ref> -L --amount 40` to shrink to ~1/3 width. Applied to both first-worker (new hive) and subsequent-worker (split into existing hive) paths.
+
+**4. Single chained command**
+
+Instead of separate `cd <dir>` and `pi ...` sends (two `cmux send` + two `send-key Enter`), now sends one chained command: `cd <dir> && PI_CMUX_ROLE=worker pi ... @<file>; rm -f <file>`. Reduces race conditions from sequential sends.
+
+**cmux source investigation:** Discovering `resize-pane` required reading the cmux Swift source (CLI/cmux.swift). cmux has two code paths for resize: tmux-compatible (-t, -x, -y) and native (--pane, --amount, -L/-R/-U/-D). The native path is correct for programmatic extension use.
+
+**Extension size:** 1199 lines (no net change — restructured, not expanded).
+
+## Completion Detection Polling — Phase 1→2 Bridge Crossed
+
+**Type:** milestone
+**Date:** 2026-03-18
+
+The completion detection gap identified as a secret-candidate breadcrumb is now LIVE code (`6f9387e`). 50 lines in cmux.ts that fundamentally change orchestrator control flow:
+
+**Implementation:**
+- `setInterval` every 5s polls each worker's surface via `cmuxSafe("read-screen", "--surface", ref, "--lines", "5")`
+- Regex `/(?:^❯|\$\s*$)/m` detects shell prompt = pi exited = agent idle
+- 15s `SPAWN_GRACE_MS` after spawn before checking (let pi boot)
+- On detection: sets `agent.status = "idle"`, fires `pi.sendMessage({customType:"agent-completion", triggerTurn:true})`
+- `triggerTurn: true` — the extension wakes the LLM, not vice versa
+- Self-stops via `clearInterval` when fleet is empty
+
+**Why this matters:**
+This is pi-cmux's FIRST use of Pi's message API (`pi.sendMessage`). Previously the extension used zero Pi UI APIs — all rendering went through cmux CLI sidebar calls. The completion polling crosses the two-rendering-surface boundary identified earlier: cmux sidebar for per-workspace status (existing), Pi message API for orchestrator-directed signals (new).
+
+The `triggerTurn` pattern inverts the typical LLM→tool control flow. Instead of the LLM calling `list_agents` to poll, the infrastructure detects completion and WAKES the LLM. This is the foundation of autonomous orchestration — the extension becomes an event loop that drives LLM decisions.
+
+**Course relevance:** "Tools the LLM calls" vs "infrastructure that calls the LLM" is a key conceptual boundary. Most agent tutorials only teach the first. The polling loop teaches the second.
+
+## Hive Workspace Eliminated — Simplify by Subtraction
+
+**Type:** decision
+**Date:** 2026-03-18
+
+The `🐝 hive` workspace pattern was removed entirely (`e85e94b`). 88 net lines deleted.
+
+**What was removed:**
+- `_hiveWorkspaceRef` / `_hiveWorkspaceSurfaceCount` state tracking
+- First-worker path: `new-workspace` → `rename-workspace` → `select-workspace` → `list-pane-surfaces` → `new-pane` → `resize-pane` → `close-surface` (7 sequential cmux CLI calls)
+- Subsequent-worker path: `select-workspace` → `new-pane` → `resize-pane` with alternating right/down splits
+- Orchestrator workspace save/restore via `cmux identify` before spawn
+- Hive workspace close on `kill_agent` and `session_shutdown`
+
+**What replaced it:**
+- `new-pane --type terminal --direction right` + `resize-pane -L --amount 40`
+- Workers split into the current workspace. No workspace switching.
+- 2 cmux CLI calls instead of 7+.
+
+**Why the hive failed:**
+The hive workspace was designed to gather all workers in one place the human could switch to. In practice, it created complexity without proportional value:
+1. `new-workspace` creates non-writable default surfaces (platform quirk)
+2. `--workspace` flag unreliable for CLI-created workspaces (must `select-workspace` first)
+3. Orchestrator focus save/restore added a fragile dance with `cmux identify`
+4. Workers in a separate workspace were LESS visible, not more — you had to switch to see them
+
+Same-workspace splits are simpler AND more visible. The worker appears right next to the orchestrator.
+
+**Course relevance:** This is a pattern the course should teach explicitly — "elaborate designs collapse when reality hits." The hive workspace was extensively documented (architecture.md, build-log.md, 5+ breadcrumbs) and removed in one commit. The simplification itself is the lesson.
+
+**Extension size:** 1194 lines (down from 1199, despite adding 50-line completion polling — the workspace removal was bigger).
+
+## Completion Detection: Shell Prompt → Pi TUI State
+
+**Type:** decision
+**Date:** 2026-03-18
+
+The completion polling loop was broken for interactive workers (`cab575e`). The original regex (`/(?:^❯|\$\s*$)/m`) looked for shell prompts, but workers run as interactive Pi sessions — they never exit to shell. Pi stays at its input prompt with a cost footer visible.
+
+**New two-condition detection:**
+1. **Pi footer visible** (`/\$[0-9]+\.[0-9]+/`) WITHOUT spinner chars (`/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s|Working|Thinking/`) = agent finished, Pi at input prompt
+2. **Shell prompt** (`/^[❯$]\s*$/m`) = Pi exited back to shell (fallback)
+
+**Why this matters:** You can't detect agent state without understanding the agent's rendering layer. "Is the agent done?" depends on whether it's a TUI (read the footer), a CLI (read the prompt), or headless (read stdout). This is the first instance of a recurring pattern: **state detection requires rendering-layer awareness.** At fleet scale with mixed visible/headless workers, the detection strategy must vary per worker type.
+
+**Course relevance:** Module 3 (fleet dashboard) needs to teach this — adaptive state detection per worker mode, not one regex fits all.
+
+## kill_agent: Always Close Surface
+
+**Type:** decision
+**Date:** 2026-03-18
+
+After hive workspace elimination, kill_agent simplified (`4b78944`): now always Ctrl-C → exit → close-surface. The `close_workspace` parameter was removed — it was residue from the hive pattern where workers lived in a separate workspace that might need closing.
+
+With all workers as pane splits in the current workspace, you always want to clean up the surface. No parameter needed. This is the second-order effect of the hive elimination: architectural simplification propagates to API simplification.
