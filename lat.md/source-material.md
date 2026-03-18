@@ -10,14 +10,14 @@ All files live in `research/00-OVERVIEW.md` through `research/07-PATTERNS-STOLEN
 
 | File | What It Covers |
 |------|---------------|
-| [[00-OVERVIEW|research/00-OVERVIEW.md]] | Vision — orchestrator spawns visible worker agents in cmux workspaces |
-| [[01-ARCHITECTURE|research/01-ARCHITECTURE.md]] | 5-layer stack: cmux → pi → cmux extension → pi-tasks → orchestrator |
-| [[02-SPAWN-PI|research/02-SPAWN-PI.md]] | `spawn_pi` / `read_agent` / `send_agent` / `kill_agent` tools |
-| [[03-FLEET-DASHBOARD|research/03-FLEET-DASHBOARD.md]] | Live TUI widget showing agent status, tasks, elapsed time |
-| [[04-RPC-BRIDGE|research/04-RPC-BRIDGE.md]] | Headless `pi --mode rpc` worker pool for parallel tasks |
-| [[05-CROSS-SESSION|research/05-CROSS-SESSION.md]] | Cross-workspace comms: cmux send/read, shared task store, Unix sockets |
-| [[06-TASK-INTEGRATION|research/06-TASK-INTEGRATION.md]] | pi-tasks as orchestration backbone with shared file-locked stores |
-| [[07-PATTERNS-STOLEN|research/07-PATTERNS-STOLEN.md]] | Patterns from dmux, pi-coordination, boomerang, jido_symphony |
+| `research/00-OVERVIEW.md` | Vision — orchestrator spawns visible worker agents in cmux workspaces |
+| `research/01-ARCHITECTURE.md` | 5-layer stack: cmux → pi → cmux extension → pi-tasks → orchestrator |
+| `research/02-SPAWN-PI.md` | `spawn_pi` / `read_agent` / `send_agent` / `kill_agent` tools |
+| `research/03-FLEET-DASHBOARD.md` | Live TUI widget showing agent status, tasks, elapsed time |
+| `research/04-RPC-BRIDGE.md` | Headless `pi --mode rpc` worker pool for parallel tasks |
+| `research/05-CROSS-SESSION.md` | Cross-workspace comms: cmux send/read, shared task store, Unix sockets |
+| `research/06-TASK-INTEGRATION.md` | pi-tasks as orchestration backbone with shared file-locked stores |
+| `research/07-PATTERNS-STOLEN.md` | Patterns from dmux, pi-coordination, boomerang, jido_symphony |
 
 ## Prior Art Repos
 

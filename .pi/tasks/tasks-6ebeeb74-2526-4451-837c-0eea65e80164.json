@@ -1,0 +1,17 @@
+{
+  "nextId": 2,
+  "tasks": [
+    {
+      "id": "1",
+      "subject": "Fix all lat check errors in lat.md/course-design.md",
+      "description": "Add leading paragraphs (≤250 chars) to sections missing them, and shorten The Causal Chain's leading paragraph. Sections: Professional Task, Essential Questions, Design Principles, The Causal Chain, Outline, Module 1-7, Content Structure.",
+      "status": "completed",
+      "activeForm": "Fixing lat check errors in course-design.md",
+      "metadata": {},
+      "blocks": [],
+      "blockedBy": [],
+      "createdAt": 1773875833863,
+      "updatedAt": 1773875962692
+    }
+  ]
+}

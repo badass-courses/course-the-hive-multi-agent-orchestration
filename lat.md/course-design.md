@@ -4,9 +4,13 @@ How we're structuring the course and why. This file evolves — the outline emer
 
 ## Professional Task
 
+The single-sentence outcome statement that frames every design decision in this course.
+
 > After this course, learners can: **build and operate multi-agent systems that coordinate visible, steerable worker agents from a single terminal session — spawning, monitoring, steering, and recovering agents across workspaces using cmux as the control plane.**
 
 ## Essential Questions
+
+Three questions the course returns to repeatedly. Each maps to a cluster of lessons and tools.
 
 1. **What makes multi-agent coordination hard?** → Shared state, visibility into agent work, knowing when to intervene vs. let it run, preventing runaway costs, crash recovery.
 
@@ -15,6 +19,8 @@ How we're structuring the course and why. This file evolves — the outline emer
 3. **How do you orchestrate systems you don't directly control?** → Task DAGs over micromanagement. Spawn → monitor → steer → recover. The orchestrator is an agent with tools, not a script.
 
 ## Design Principles
+
+Four principles that shape how we sequence content, design tools, and structure the learner experience.
 
 ### Build → Capture → Iterate
 
@@ -34,6 +40,8 @@ Early lessons show complete tool implementations with every line explained. Midd
 
 ## The Causal Chain
 
+Maps each breakdown to the tool that fixes it and the essential question it answers.
+
 | What Broke | What Gets Built | Essential Question |
 |-----------|----------------|-------------------|
 | Nothing — need a baseline | cmux tools + pi-cmux extension (already exists) | Q2: making work visible |
@@ -49,26 +57,40 @@ Early lessons show complete tool implementations with every line explained. Midd
 
 ## Outline
 
+Seven modules arranged by the causal chain — each layer solves a real problem created by the previous one.
+
 > **Status: emerging.** Based on the spec's natural phasing.
 
 ### Module 1: The Foundation (Layer 2 — what exists)
+
+Establishes the cmux mental model — workspaces, surfaces, and the pi-cmux extension that makes agent work visible.
+
 - cmux concepts: workspaces, surfaces, refs
 - The pi-cmux extension: how sidebar status, notifications, tool activity work
 - Worker mode and fork-bomb prevention
 
 ### Module 2: Spawning the Fleet (spawn-pi)
+
+The first tool learners build: spawning worker agents into visible cmux workspaces and controlling their lifecycle.
+
 - `spawn_pi` tool: creating visible worker agents
 - Agent identity: UUID → workspace → task → dashboard
 - `read_agent` / `send_agent` / `kill_agent`
 - Extension loading for workers (curated extension sets)
 
 ### Module 3: Eyes on the Hive (fleet dashboard)
+
+Builds the fleet tracker and TUI dashboard so you can monitor all agents from one place.
+
 - Fleet tracker: in-memory state from spawn operations
 - TUI widget: live rendering of agent status
 - cmux sidebar sync: fleet status visible from all workspaces
 - Adaptive polling (active vs. idle agents)
 
 ### Module 4: The Task Graph (pi-tasks integration)
+
+Introduces task DAGs, dependency resolution, and shared file-backed coordination between agents.
+
 - Task DAGs with dependency resolution
 - Shared file-backed stores with file locking
 - cmux-aware task execution: workspace vs. RPC strategies
@@ -76,12 +98,18 @@ Early lessons show complete tool implementations with every line explained. Midd
 - Worker claim protocol
 
 ### Module 5: The Headless Pool (RPC bridge)
+
+Adds headless RPC workers for throughput — when you don't need visibility, skip the workspace.
+
 - `pi --mode rpc` protocol: commands and events
 - `RpcWorkerPool`: spawn, send, handle events, kill
 - When to use visible vs. headless workers
 - Fleet dashboard integration for RPC workers
 
 ### Module 6: Cross-Session Coordination
+
+Coordination patterns across sessions: message passing, supervisor loops, and the attention service.
+
 - cmux as message bus: send/read-screen
 - Shared task store as coordination primitive
 - Structured completion signals
@@ -89,6 +117,9 @@ Early lessons show complete tool implementations with every line explained. Midd
 - Attention service: armed/fingerprint/focus-aware
 
 ### Module 7: The Full Rig
+
+The capstone — orchestrator agent with tools, phase pipelines, boomerang pattern, and full deployment.
+
 - Orchestrator as agent with tools
 - Phase pipeline: plan → spawn → monitor → review → complete
 - Boomerang pattern for token efficiency
@@ -99,6 +130,8 @@ Early lessons show complete tool implementations with every line explained. Midd
 The companion skill at `companion/SKILL.md` starts minimal and grows with the build. It becomes the learner's guide through building their own orchestration rig.
 
 ## Content Structure
+
+Filesystem layout for lessons. Gremlin's structured tutorial loader reads this directory.
 
 ```
 content/

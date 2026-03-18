@@ -4,6 +4,8 @@ The Hive is a 5-layer stack. Each layer works independently and compounds when c
 
 ## The Stack
 
+Five layers from terminal fabric to orchestrator, each independent and composable.
+
 ```
 Layer 4: Orchestrator          ← the human's pi session (opus)
 Layer 3: pi-tasks              ← task DAG, shared stores, dependency resolution
@@ -111,6 +113,8 @@ Single key across all layers.
 
 ## Two Worker Tiers
 
+Visible workers for complex tasks, headless RPC workers for cheap parallel bulk work.
+
 | | Visible (spawn-pi) | Headless (RPC) |
 |---|---|---|
 | Use case | Complex tasks needing observation | Simple parallel tasks |
@@ -124,12 +128,18 @@ Single key across all layers.
 Fleet visibility needs to bridge two separate rendering layers that don't currently know about each other:
 
 ### 1. cmux sidebar — Cross-Workspace Broadcast
+
+Visible from any workspace — the quiet signal that doesn't require switching context.
+
 - pi-cmux renders ALL status through `cmux sidebar <key> <value>` CLI calls
 - Visible from any workspace (switch workspaces, see other agents' sidebar)
 - Per-workspace: each agent shows its OWN status (Running/Idle/Needs input, tool activity, session name)
 - ~1199 lines of extension code (grew from ~760 during attention model refinement → ~1199 with fleet tools), zero Pi UI APIs used
 
 ### 2. Pi TUI Widget — In-Session Aggregate View
+
+Only visible inside the orchestrator session — the rich, detailed fleet view.
+
 - Pi's `ctx.ui.setWidget()` API renders inline in the current session
 - Only visible in the session that registered it
 - The gremlin extension demonstrates this: phase indicator, agent team dots (●W ●G), lat check status
