@@ -3,6 +3,7 @@ node_modules/
 lat.md/.cache/
 *.tsbuildinfo
 dist/
+.pi-worker-*.md
 
 # Background agent state (runtime, not source)
 .groom/watchdog-activity.jsonl
