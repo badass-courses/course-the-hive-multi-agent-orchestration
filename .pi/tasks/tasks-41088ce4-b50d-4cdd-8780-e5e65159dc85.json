@@ -1,0 +1,17 @@
+{
+  "nextId": 2,
+  "tasks": [
+    {
+      "id": "1",
+      "subject": "Write lesson 02-the-fork-bomb.mdx with full content",
+      "description": "Rewrite the stub MDX file with full lesson content about the fork bomb problem in cmux extensions. Read cmux.ts for PI_CMUX_CHILD and PI_CMUX_ROLE defense layers, then write the lesson following the structure in the worker spec.",
+      "status": "completed",
+      "activeForm": "Writing the fork bomb lesson",
+      "metadata": {},
+      "blocks": [],
+      "blockedBy": [],
+      "createdAt": 1773878449227,
+      "updatedAt": 1773878570077
+    }
+  ]
+}

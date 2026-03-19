@@ -1,0 +1,17 @@
+{
+  "nextId": 2,
+  "tasks": [
+    {
+      "id": "1",
+      "subject": "Write lesson 02-the-fork-bomb.mdx",
+      "description": "Write full lesson content for the fork-bomb post-mortem concept lesson. Read context from build-log.md, cmux.ts, and the existing stub, then write the complete MDX.",
+      "status": "in_progress",
+      "activeForm": "Writing fork-bomb lesson",
+      "metadata": {},
+      "blocks": [],
+      "blockedBy": [],
+      "createdAt": 1773878400010,
+      "updatedAt": 1773878402885
+    }
+  ]
+}
