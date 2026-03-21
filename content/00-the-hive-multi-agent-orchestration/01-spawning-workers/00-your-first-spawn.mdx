@@ -114,17 +114,29 @@ Then generate the agent ID and resolve defaults. The `agentId` is 8 random alpha
 // 1. Create the surface
 let surfaceRef: string;
 let workspaceRef: string;
+let pnMatch: RegExpMatchArray | null = null;
 
 {
-  const splitDir = direction;
-  const paneResult = cmux("new-pane", "--type", "terminal", "--direction", splitDir);
+  let paneResult: string;
+  const isFirstWorker = fleet.size === 0;
+  const existingWorker = isFirstWorker ? null : fleet.values().next().value;
+
+  if (existingWorker && !params.direction) {
+    // Subsequent workers: split DOWN from an existing worker's surface.
+    // Stacks in the worker column without stealing focus.
+    paneResult = cmux("new-split", direction, "--surface", existingWorker.surfaceRef);
+  } else {
+    // First worker or explicit direction override
+    paneResult = cmux("new-pane", "--type", "terminal", "--direction", direction);
+  }
+
   const sfMatch = paneResult.match(/surface:\d+/);
-  const pnMatch = paneResult.match(/pane:\d+/);
+  pnMatch = paneResult.match(/pane:\d+/);
   surfaceRef = sfMatch ? sfMatch[0] : "";
   if (!surfaceRef) throw new Error(`Failed to create terminal pane: ${paneResult}`);
 
-  // Resize worker pane to ~1/3
-  if (pnMatch) cmuxSafe("resize-pane", "--pane", pnMatch[0], "-L", "--amount", "40");
+  // Resize first worker pane to ~1/3 width
+  if (isFirstWorker && pnMatch) cmuxSafe("resize-pane", "--pane", pnMatch[0], "-L", "--amount", "40");
 
   // Get current workspace ref
   const identify = cmuxSafe("identify");
@@ -139,7 +151,7 @@ let workspaceRef: string;
 }
 ```
 
-`cmux new-pane --type terminal --direction right` splits the current pane and creates a new terminal surface. The `--type terminal` flag is critical — without it, you get a non-writable surface. That was a hard-won discovery.
+The first worker uses `cmux new-pane --type terminal --direction right` — this splits the orchestrator's pane and creates a worker column on the right. Subsequent workers use `cmux new-split down --surface <existing-worker>` to stack vertically in that column, without stealing focus from other workspaces. Four iterations to get this right — the story of those iterations is in When Designs Collapse.
 
 The result string contains both a surface ref (`surface:7`) and a pane ref (`pane:3`). Parse both out with regex. The surface ref is how you'll talk to this terminal later. The pane ref is for resizing.
 

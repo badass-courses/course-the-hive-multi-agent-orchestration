@@ -134,7 +134,7 @@ Visible from any workspace — the quiet signal that doesn't require switching c
 - pi-cmux renders ALL status through `cmux sidebar <key> <value>` CLI calls
 - Visible from any workspace (switch workspaces, see other agents' sidebar)
 - Per-workspace: each agent shows its OWN status (Running/Idle/Needs input, tool activity, session name)
-- ~1214 lines of extension code (grew from ~760 during attention model refinement → ~1199 with fleet tools → ~1194 after hive workspace simplification → ~1214 with pane-targeting fix → ~1249 with debounce + human-blocking tools)
+- ~1283 lines of extension code (grew from ~760 during attention model refinement → ~1199 with fleet tools → ~1194 after hive workspace simplification → ~1249 with debounce + human-blocking tools → ~1283 with structured fleet logging and pnMatch scoping fix)
 
 ### 2. Pi TUI Widget — In-Session Aggregate View
 
