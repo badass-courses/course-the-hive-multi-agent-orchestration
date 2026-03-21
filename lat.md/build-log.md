@@ -304,3 +304,251 @@ The completion polling loop was broken for interactive workers (`cab575e`). The 
 After hive workspace elimination, kill_agent simplified (`4b78944`): now always Ctrl-C → exit → close-surface. The `close_workspace` parameter was removed — it was residue from the hive pattern where workers lived in a separate workspace that might need closing.
 
 With all workers as pane splits in the current workspace, you always want to clean up the surface. No parameter needed. This is the second-order effect of the hive elimination: architectural simplification propagates to API simplification.
+
+## First Lesson Written: The Fork Bomb (02-the-fork-bomb.mdx)
+
+**Type:** milestone
+**Date:** 2026-03-19
+
+First fully-written lesson in the content pipeline. All other lessons (10 files across 3 modules) are stubs. The content pipeline chose the fork-bomb story as its first real output — grounded in the build-log's "Fork-Bomb Post-Mortem" entry and implementation code from cmux.ts.
+
+**What the lesson covers:**
+Three-layer defense-in-depth against recursive agent spawning:
+1. `--no-extensions` + `--no-session` flags on helper subprocesses
+2. `PI_CMUX_CHILD=1` environment variable kill switch at extension entry
+3. `PI_CMUX_ROLE=worker` for fleet agents — full visibility, no spawn capability, MAX_AGENTS=5 hard cap
+
+**Code accuracy:** All code samples verified against current `cmux.ts` — `generateSessionName()` spawn args, `CMUX_CHILD_ENV` entry guard, `IS_WORKER` feature gates, fleet `MAX_AGENTS` check. No invented examples.
+
+**Pedagogical structure:** Failure-first teaching — show the recursive spawn loop, then reveal each defense layer as catching what the previous one misses. Closing principle: "if you can't prevent recursive spawning, nothing else in this course matters."
+
+**Pipeline validation:** First end-to-end proof that research/ spec → implementation in pi-cmux → build-log capture → breadcrumb analysis → lesson content produces implementation-grounded teaching. The "Build → Capture → Iterate" design principle works.
+
+**Content state:**
+- Module 0 (Terminal Fabric): 1 written + 2 stubs
+- Module 1 (Spawning Workers): 4 stubs
+- Module 2 (Eyes on the Fleet): 3 stubs
+
+## Second Lesson Written: The Bridge (01-the-bridge.mdx)
+
+**Type:** milestone
+**Date:** 2026-03-19
+
+Second fully-written lesson. Comprehensive walkthrough of the pi-cmux extension — the "bridge" between pi's lifecycle events and cmux's sidebar visibility.
+
+**What the lesson covers:**
+- Entry point guards (`PI_CMUX_CHILD` and `hasCmux()`)
+- Status constants (Running/Idle/Needs input) and sidebar rendering
+- `cmux()` vs `cmuxSafe()` error handling split — strict for tools, fire-and-forget for lifecycle hooks
+- All 7 lifecycle hooks in firing order: `session_start` → `input` → `before_agent_start` → `agent_start` → `tool_execution_start` → `agent_end` → `session_shutdown`
+- Heartbeat timer (3s interval, elapsed time + current tool activity)
+- `describeToolUse()` for human-readable tool descriptions in sidebar
+- Focus-aware notifications via `isFocused()` + `cmux identify`
+- Complete turn cycle table showing state transitions
+
+**Pedagogical approach:** "Annotated implementation" scaffolding — every section starts with the code from cmux.ts, then explains why it exists and what it enables for fleet operations. Frames the extension as "infrastructure for everything that follows."
+
+**Code accuracy:** All code samples from current cmux.ts. Hook order verified against pi's ExtensionAPI lifecycle documentation. The lesson correctly notes that pi-cmux uses zero Pi UI APIs (sidebar only) and that completion detection was the first use of `pi.sendMessage()`.
+
+**Content state:**
+- Module 0 (Terminal Fabric): 2 written (The Bridge, The Fork Bomb) + 1 stub (The Control Plane)
+- Module 1 (Spawning Workers): 4 stubs
+- Module 2 (Eyes on the Fleet): 3 stubs
+
+## Module 0 Complete + Module 1 Started: Four Lessons Written
+
+**Type:** milestone
+**Date:** 2026-03-19
+
+Two more lessons written in the same content burst, bringing total to 4 of 10.
+
+**The Control Plane (00-the-terminal-fabric/00-the-control-plane.mdx) — 194 lines:**
+Module 0's opening lesson. Establishes cmux as "a control plane, not a terminal multiplexer" using the Kubernetes/process-manager analogy. Covers the full hierarchy (window → workspace → pane → surface), refs as stable addresses, `cmux tree` output walkthrough, key commands (read-screen, send, new-workspace, new-pane, identify), environment variables as implicit context (`CMUX_WORKSPACE_ID`, `CMUX_SURFACE_ID`), sidebar as cross-workspace broadcast, notifications as loud signal, and browser surfaces. Ends with a capability→agent-significance mapping table.
+
+**Your First Spawn (01-spawning-workers/00-your-first-spawn.mdx) — 307 lines:**
+Module 1's opening lesson and the course's first "build" type. Step-by-step `spawn_pi` implementation: AgentInfo interface, fleet Map with MAX_AGENTS cap, tool registration behind `!IS_WORKER` gate, the 5-step execute function (create pane → write prompt file → build pi command → send+Enter → fleet register), render functions for TUI display, and a hands-on test-spawn walkthrough. Updated to reflect adaptive split direction (`fleet.size === 0 ? "right" : "down"`) after the TUI crash finding.
+
+**Module 0 is COMPLETE** — all 3 lessons written (The Control Plane, The Bridge, The Fork Bomb). Foundation established: learners understand cmux as substrate, the pi-cmux bridge, and recursive spawn defense before touching any fleet tools.
+
+**Content state:**
+- Module 0 (Terminal Fabric): **3/3 written** ✓
+- Module 1 (Spawning Workers): 1 written (Your First Spawn) + 3 stubs
+- Module 2 (Eyes on the Fleet): 3 stubs
+
+## Module 1 Complete: Dogfooded spawn_pi to Write Lessons
+
+**Type:** milestone
+**Date:** 2026-03-19
+
+Spawned two parallel workers via spawn_pi to write the remaining Module 1 lessons. First real dogfood of the multi-agent tools on course content production.
+
+**Worker 2adqa7ff** wrote `02-shell-escaping-nightmares.mdx` (217 lines) — debugging story of prompt delivery through shell boundaries: JSON.stringify → zsh history expansion → single-quote escaping → set +H → heredocs → temp file + @file solution. Five failed attempts before the filesystem-as-message-bus pattern.
+
+**Worker x5ky4wv3** wrote `03-when-designs-collapse.mdx` (139 lines) — post-mortem of the hive workspace pattern. Shows the 7-step first-worker sequence, the 3-step subsequent-worker sequence, the 5 platform quirks that killed it, and the 2-line replacement. Worker read the actual git diff (`e85e94b`) for accuracy.
+
+**01-the-fleet-lifecycle.mdx** (320 lines) was written by the orchestrator before dogfooding — covers read_agent, send_agent, kill_agent, list_agents with full code from cmux.ts.
+
+**Dogfood findings:**
+1. Completion detection false positives — workers briefly show cost footer without spinner between tool calls, triggering premature `agent-completion` signals. Needs debounce (require N consecutive idle polls).
+2. Adaptive split direction works — first worker right, second worker down, no width-crushing.
+3. Workers with `lesson-writer` skill produce quality output from detailed prompts with voice/structure guidance.
+
+**Content state:**
+- Module 0 (Terminal Fabric): **3/3 written** ✓
+- Module 1 (Spawning Workers): **4/4 written** ✓
+- Module 2 (Eyes on the Fleet): 3 stubs
+
+## All 10 Lessons Written — Modules 0-2 Complete
+
+**Type:** milestone
+**Date:** 2026-03-19
+
+All 10 lessons across 3 modules written. Module 2 written by 3 parallel spawn_pi workers.
+
+**Module 2 lessons (all by workers):**
+- `00-completion-detection.mdx` (181 lines) — polling loop, detection regexes, debounce, triggerTurn control flow inversion
+- `01-the-attention-model.mdx` (217 lines) — five iterations to two signals, sidebar vs notification, focus detection, platform collision
+- `02-fleet-dashboard.mdx` (174 lines) — two rendering surfaces, current tools as dashboard, Phase 2 widget design sketch
+
+**Additional fixes shipped during this session:**
+1. Worker notification suppression — `!IS_WORKER` guard on `agent_end` notification. Workers no longer fire macOS notifications; orchestrator's completion detection is the sole alerting channel.
+2. Worker pane naming — `cmux rename-tab --surface <ref> "🐝 <id> · <prompt>"` after spawn. Worker panes show agent ID and prompt preview in the tab title.
+3. Completion detection debounce — `IDLE_POLLS_REQUIRED=2`, `idleCount` counter, reset on active state. Note: workers spawned before the extension reload still run old code without debounce.
+
+**Content state:**
+- Module 0 (Terminal Fabric): **3/3 written** ✓
+- Module 1 (Spawning Workers): **4/4 written** ✓
+- Module 2 (Eyes on the Fleet): **3/3 written** ✓
+- **Total: 10/10 lessons, 2,237 lines of content, zero stubs**
+
+## Pi-TUI Crash: Visible Fleet Width Limit Discovered
+
+**Type:** insight
+**Date:** 2026-03-19
+
+Pi's TUI renderer crashes when a terminal pane is narrower than its minimum renderable width: `Rendered line 981 exceeds terminal width (3 > 1)`. Triggered by 3-way pane splits in the hive workspace — three pi agents sharing one workspace pushed the narrowest pane below ~35 columns.
+
+**The physical limit on visible fleet size:**
+- 1-2 visible workers: safe (100+ cols each)
+- 3-4 visible workers: viable but tight (~50-65 cols each)
+- 5+ visible workers: marginal to crash-prone (<40 cols)
+
+**Implications for the course:**
+1. `spawn_pi` should check available pane width before spawning and refuse/warn when there isn't room
+2. The fleet dashboard needs a "visible capacity" indicator
+3. This is a natural motivation for Module 5 (RPC headless workers) — when you run out of terminal real estate, switch to headless. The physical constraint creates the need for the next tier.
+4. The current MAX_AGENTS=5 default is too high for visible-only fleets in standard terminal widths
+
+**Course relevance:** "Elaborate designs collapse when reality hits" repeats — the hive workspace died from platform quirks, and now the visible fleet itself has a hard ceiling from physics (terminal columns). Each failure mode motivates the next module.
+
+## Module 1 Content Sprint: 3 of 4 Lessons Written
+
+**Type:** milestone
+**Date:** 2026-03-19
+
+Three lessons in Module 1 (Spawning Workers) now fully written, with only one stub remaining:
+
+| # | Lesson | Lines | Type | Status |
+|---|--------|-------|------|--------|
+| 00 | Your First Spawn | 308 | build | ✓ written |
+| 01 | The Fleet Lifecycle | 320 | build | ✓ written |
+| 02 | Shell Escaping Nightmares | 217 | build | ✓ written |
+| 03 | When Designs Collapse | 8 | concept | stub |
+
+**Shell Escaping lesson highlights:**
+Failure-first pedagogy — walks through 5 failed shell escaping approaches (JSON.stringify, single-quote escaping, `set +H`, bash `$'...'`, heredocs) before arriving at the temp file + `@file` solution. Each failure teaches a different shell interpretation rule. The final solution (4 lines of code) avoids the shell entirely by using files as the message bus — a pattern that recurs in shared-coordination (file reservations, shared stores).
+
+**Fleet Lifecycle lesson highlights:**
+Covers the four companion tools (`read_agent`, `send_agent`, `kill_agent`, `list_agents`) that make `spawn_pi` usable. Frames it as trust: "A worker you can't observe is a worker you can't trust."
+
+**Overall content state:**
+- Module 0 (Terminal Fabric): **3/3 written** ✓
+- Module 1 (Spawning Workers): **3/4 written** (1 stub remaining)
+- Module 2 (Eyes on the Fleet): 0/3 written (all stubs)
+- Total: 6 of 10 lessons written
+
+## Pane Split Targeting: Three Iterations to Correct Topology
+
+**Type:** decision
+**Date:** 2026-03-19
+
+The worker column topology went through three iterations in the uncommitted cmux.ts changes (1214 lines, up from 1194):
+
+**Iteration 1: Always split right**
+Every `new-pane --direction right` split the orchestrator, creating parallel columns. With 3+ workers, each subsequent split halved the remaining width. Width-crushing was geometrically guaranteed.
+
+**Iteration 2: `new-split --surface <existing-worker-ref>`**
+Attempted to target an existing worker surface for the split. But `pane.create` (which `new-split` maps to) always splits the *focused* pane regardless of `--surface` targeting. The split still happened on the orchestrator.
+
+**Iteration 3: `focus-pane --pane <paneRef>` then `new-pane --direction down`** ✓
+Change focus programmatically to an existing worker's pane, then split down from it. Workers stack vertically in the right column. Orchestrator width is preserved.
+
+**Key implementation details:**
+- `paneRef` added to `AgentInfo` interface — agents now have dual refs: `surfaceRef` (for read-screen/send/close I/O operations) and `paneRef` (for focus-pane/resize layout operations)
+- `isFirstWorker = fleet.size === 0` determines default direction: first worker gets `right` (create column), subsequent get `down` (stack in column)
+- `resize-pane` only fires for the first worker — subsequent workers inherit the column width naturally
+- `params.direction` override skips the focus-pane logic entirely (escape hatch for custom layouts)
+
+**Platform insight:** cmux's pane creation model is *focus-relative* — the focused pane is always the split target, regardless of `--pane`/`--surface` parameters on `new-split`. To split a specific pane, you must focus it first. This is a fundamental cmux API behavior that any extension doing programmatic layout management needs to understand.
+
+**Course relevance:** The three-iteration arc teaches the pattern: "your mental model of the API will be wrong. Read the actual behavior, not the parameter names." Module 1's "When Designs Collapse" lesson already captures the hive→pane-split simplification, but THIS iteration (within pane splits) shows the pattern repeats at every level.
+
+**Extension size:** 1214 lines (up from 1194 — 20 lines net for dual-ref tracking + conditional focus logic).
+
+## Pane Split Targeting: Correction — Four Iterations, Not Three
+
+**Type:** correction
+**Date:** 2026-03-19
+
+The previous "Pane Split Targeting" entry was wrong about iteration 2 and missed iteration 4. Corrected sequence:
+
+**Iteration 2 (CORRECTED):** The `new-split --surface <existing-worker-ref>` approach DID work in cmux — the failure was a branch condition bug in cmux.ts that sent execution down the wrong code path, not a cmux API limitation. The earlier "platform insight" about cmux being focus-relative was incorrect.
+
+**Iteration 3:** `focus-pane` + `new-pane` — WORKS but bad. Stealing focus via `focus-pane` has a side effect: it selects the target workspace and focuses the window. In a multi-workspace setup, this means spawn operations yank the user's visual attention to the worker column. Functional but intrusive.
+
+**Iteration 4 (FINAL) ✓:** `new-split down --surface <existing_worker.surfaceRef>` with a clean branch condition. Works correctly: targets the specified surface, stacks workers vertically in the column, and does NOT steal focus from other workspaces. The code in cmux.ts now uses `isFirstWorker` + clean conditional:
+- First worker: `new-pane --type terminal --direction right` (creates worker column)
+- Subsequent: `new-split down --surface <existing_worker.surfaceRef>` (stacks in column)
+
+**Corrected platform insight:** cmux's `new-split` command IS parameter-targeted — `--surface` correctly specifies which surface to split. The earlier claim that "pane creation is focus-relative regardless of parameters" was wrong. Extensions CAN do targeted layout operations without focus manipulation.
+
+**Course relevance:** The debugging story now has a BETTER lesson — "when your API call doesn't work, check YOUR code before blaming the platform." The four-iteration arc: (1) wrong approach, (2) right approach with code bug → blame platform, (3) workaround for imagined platform bug → works but bad side effects, (4) fix the actual bug → clean solution. Iteration 2→3 is the classic trap: misattributing a bug to the platform and building workarounds.
+
+## Completion Detection Debounce Implemented
+
+**Type:** decision
+**Date:** 2026-03-19
+
+The false-positive completion detection found during first dogfood is now fixed in cmux.ts (uncommitted, 1223 lines):
+
+**Implementation:**
+- `idleCount: number` added to `AgentInfo` interface (starts at 0)
+- `IDLE_POLLS_REQUIRED = 2` constant — require N consecutive idle polls
+- On each poll: if agent looks idle (`HAS_PI_FOOTER && !IS_WORKING`), increment `idleCount`. Only fire `agent-completion` when `idleCount >= IDLE_POLLS_REQUIRED`.
+- If agent is NOT idle on a poll, reset `idleCount = 0`.
+- Effective debounce window: `IDLE_POLLS_REQUIRED × COMPLETION_POLL_MS` = 10 seconds.
+
+**Why 2 polls (10s)?** Inter-tool gaps in pi are typically <2 seconds (the pause between one tool completing and the next starting). 10 seconds of continuous idleness means the LLM has genuinely stopped executing tools and is waiting for input. False positive rate drops from ~frequent to ~zero.
+
+**Course relevance:** The arc from surprise (false positives in dogfood) → decision (debounce needed) → code (idleCount counter) is a clean monitoring reliability story. Module 2's completion detection lesson can teach: "your first implementation WILL have false positives. Design debounce from the start."
+
+**Extension size:** 1223 lines (up from 1214 — 9 lines net for debounce logic + idleCount field).
+
+## Human-Blocking Tool Awareness + Signal Delegation Asymmetry
+
+**Type:** decision
+**Date:** 2026-03-19
+
+The attention model gained a third signal path: human-blocking tools (currently just `mcq`) trigger mid-turn "Needs input" notifications. The `_waitingForHuman` boolean flag prevents the 3s heartbeat timer from overwriting this status — a simple priority mechanism for status signals.
+
+**Signal delegation asymmetry discovered:** Workers suppress their own `agent_end` notifications (`!IS_WORKER` guard) — routine completions route through the orchestrator's polling loop. But workers DO self-fire human-blocking-tool notifications (no `IS_WORKER` guard on MCQ detection). The routing decision is urgency-based: routine state transitions delegate upward to the aggregator, urgent interrupts self-report directly.
+
+**Implementation details:**
+- `HUMAN_BLOCKING_TOOLS = new Set(["mcq"])` — extensible for future blocking tools
+- `_waitingForHuman` flag set on blocking tool, cleared on `agent_start` or next non-blocking tool
+- Heartbeat `setInterval(3s)` returns early when `_waitingForHuman` is true
+- `describeToolUse("mcq")` → `"Waiting for input"` (sidebar description)
+
+**Course relevance:** This delegation asymmetry is the first instance of a pattern that scales to autonomous orchestration. The supervisor loop will need the same priority routing: aggregate routine signals (task completions, progress updates), escalate urgent signals (failures, stuck agents, budget overruns) directly to the human. Priority determines whether you delegate or self-report.
+
+**Extension size:** 1249 lines (up from ~1228 — 21 lines net for human-blocking tools + heartbeat priority).

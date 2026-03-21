@@ -35,7 +35,7 @@ Each workspace runs an independent pi process.
 
 ## Layer 2: cmux Extension (Bridge) — EXISTS + FLEET TOOLS (Phase 1)
 
-The `pi-cmux` extension. Bridges pi ↔ cmux. 1194 lines, two modes:
+The `pi-cmux` extension. Bridges pi ↔ cmux. 1249 lines, two modes:
 
 **Shared (all sessions):**
 - Sidebar status (Running/Idle/Needs input) with heartbeat timer
@@ -53,10 +53,10 @@ The `pi-cmux` extension. Bridges pi ↔ cmux. 1194 lines, two modes:
 - `kill_agent` — abort a worker (Ctrl-C → exit → close-surface, always cleans up pane)
 - `list_agents` — show fleet status (id, workspace, model, status, elapsed)
 - Fleet tracker: `Map<string, AgentInfo>`, MAX_AGENTS=5 (env-configurable)
-- Spawn mechanics: `new-pane --type terminal --direction right` + `resize-pane -L --amount 40`. Prompt → temp .md file → `@file` ref → single chained `cd && pi; rm` command via `cmux send`.
+- Spawn mechanics: Worker column topology. First worker: `new-pane --type terminal --direction right` + `resize-pane -L --amount 40` (creates worker column ~1/3 width). Subsequent workers: `new-split down --surface <existing-worker-surfaceRef>` (stack vertically in the worker column without stealing focus). Four iterations: (1) always-right → width crush, (2) `new-split` with buggy branch condition → wrong path, (3) `focus-pane` + `new-pane` → works but steals focus across workspaces, (4) `new-split --surface` with clean condition → correct stacking, no focus steal. AgentInfo tracks `surfaceRef` (for read-screen/send/close/split-targeting) and `paneRef` (for layout operations). Prompt → temp .md file → `@file` ref → single chained `cd && pi; rm` command via `cmux send`.
 - Session cleanup: `session_shutdown` kills all agents, clears fleet
 
-**Completion detection (LIVE).** Polling loop runs alongside the LLM — `setInterval(5s)` reads last 5 lines of each worker surface via `read-screen`. Two-condition detection: (1) Pi footer visible (`$0.175` cost pattern) WITHOUT spinner chars (`⠋⠙⠹...` or Working/Thinking) = pi at input prompt, agent finished its turn; (2) fallback: bare shell prompt (`❯` or `$` alone on line) = pi exited to shell. Critical fix (`cab575e`): original regex assumed workers exit to shell, but interactive workers stay in Pi's TUI — they never show a shell prompt during normal operation. You have to read the TUI rendering to detect idle state. When detected: marks agent idle, fires `pi.sendMessage({customType:"agent-completion", triggerTurn:true})` into the orchestrator session. The `triggerTurn` flag wakes the LLM — infrastructure-initiated turns, not LLM-initiated polls. 15s grace period after spawn for pi boot. Self-stops when fleet is empty. This is pi-cmux's first use of Pi's message API (previously sidebar-only).
+**Completion detection (LIVE).** Polling loop runs alongside the LLM — `setInterval(5s)` reads last 5 lines of each worker surface via `read-screen`. Two-condition detection: (1) Pi footer visible (`$0.175` cost pattern) WITHOUT spinner chars (`⠋⠙⠹...` or Working/Thinking) = pi at input prompt, agent finished its turn; (2) fallback: bare shell prompt (`❯` or `$` alone on line) = pi exited to shell. Critical fix (`cab575e`): original regex assumed workers exit to shell, but interactive workers stay in Pi's TUI — they never show a shell prompt during normal operation. You have to read the TUI rendering to detect idle state. When detected: marks agent idle, fires `pi.sendMessage({customType:"agent-completion", triggerTurn:true})` into the orchestrator session. The `triggerTurn` flag wakes the LLM — infrastructure-initiated turns, not LLM-initiated polls. 15s grace period after spawn for pi boot. **Debounce:** `IDLE_POLLS_REQUIRED=2` — agents must appear idle for 2 consecutive polls (10s) before completion fires, preventing false positives from brief inter-tool gaps. Per-agent `idleCount` counter resets on any active-work detection. Self-stops when fleet is empty. This is pi-cmux's first use of Pi's message API (previously sidebar-only).
 
 ## Layer 3: pi-tasks (Orchestration Logic) — EXTEND
 
@@ -120,7 +120,7 @@ Visible workers for complex tasks, headless RPC workers for cheap parallel bulk 
 | Use case | Complex tasks needing observation | Simple parallel tasks |
 | Visibility | Same-workspace pane split, directly observable | Invisible, results via dashboard |
 | Cost | One pane per agent (same workspace) | No workspace overhead |
-| Limit | ~5-8 practical | 20+ concurrent practical |
+| Limit | ~2-3 safe, 4+ width-limited (Pi TUI crashes below ~35 cols) | 20+ concurrent practical |
 | Example | "Refactor auth system" | "Lint these 15 files" |
 
 ## Two Rendering Surfaces (discovered 2026-03-18)
@@ -134,7 +134,7 @@ Visible from any workspace — the quiet signal that doesn't require switching c
 - pi-cmux renders ALL status through `cmux sidebar <key> <value>` CLI calls
 - Visible from any workspace (switch workspaces, see other agents' sidebar)
 - Per-workspace: each agent shows its OWN status (Running/Idle/Needs input, tool activity, session name)
-- ~1194 lines of extension code (grew from ~760 during attention model refinement → ~1199 with fleet tools → ~1194 after hive workspace simplification)
+- ~1214 lines of extension code (grew from ~760 during attention model refinement → ~1199 with fleet tools → ~1194 after hive workspace simplification → ~1214 with pane-targeting fix → ~1249 with debounce + human-blocking tools)
 
 ### 2. Pi TUI Widget — In-Session Aggregate View
 
@@ -153,25 +153,34 @@ The fleet dashboard needs BOTH surfaces:
 
 The completion polling loop (`6f9387e`) crossed the first bridge: pi-cmux now uses `pi.sendMessage()` to wake the orchestrator when workers finish. Remaining: `ctx.ui.setWidget()` for the aggregate dashboard view. The gremlin extension's `renderWidget()` pattern is the template for that.
 
-## Per-Workspace Attention Contract (stabilized 2026-03-18)
+## Per-Workspace Attention Contract (updated 2026-03-19)
 
-The attention model is now a clean two-state system with explicit transitions:
+The attention model is a three-state system with two paths into "Needs input":
 
 ```
-┌─────────────┐    agent_end     ┌───────────────┐    pi.on("input")   ┌──────────────┐
-│   Running   │ ──────────────→  │  Needs Input  │  ────────────────→  │     Idle     │
-│  (green ●)  │                  │  (blue 🔔)    │                     │   (gray ○)   │
-└─────────────┘                  └───────────────┘                     └──────────────┘
-      ↑                                                                       │
-      └───────────────────── before_agent_start ──────────────────────────────┘
+                              agent_end
+┌─────────────┐ ─────────────────────────────────→ ┌───────────────┐
+│   Running   │                                    │  Needs Input  │
+│  (green ●)  │ ──── blocking tool (MCQ) ────────→ │  (blue 🔔)    │
+└─────────────┘       (mid-turn interrupt)         └───────────────┘
+      ↑                                                   │
+      │            before_agent_start                     │ pi.on("input")
+      │                                                   ↓
+      │                                            ┌──────────────┐
+      └──────────── before_agent_start ──────────  │     Idle     │
+                                                   │   (gray ○)   │
+                                                   └──────────────┘
 ```
 
 **Signals per transition:**
-- **Running:** sidebar status only (quiet)
-- **Needs Input:** sidebar + macOS notification + peon-ping (loud)
+- **Running:** sidebar status only (quiet). Heartbeat timer (3s) updates tool activity + elapsed time.
+- **Needs Input (agent_end):** sidebar + macOS notification + peon-ping (loud). Turn complete.
+- **Needs Input (blocking tool):** sidebar + macOS notification + peon-ping (urgent, mid-turn). `_waitingForHuman` flag prevents heartbeat from overwriting status. Clears on next non-blocking tool or `agent_start`.
 - **Idle:** clear sidebar + clear notifications (reset)
 
-**Key design choice (updated):** Focus detection returned via `cmux identify` — checks if `caller.surface_ref === focused.surface_ref`. Third iteration: (1) 30s interaction window → (2) always-notify → (3) precise cmux focus check. Notifications now suppressed ONLY when the user is literally looking at the surface. For fleet: each worker checks its own focus independently.
+**Signal delegation asymmetry (fleet):** Workers suppress their own `agent_end` notifications (`!IS_WORKER` guard) — the orchestrator's completion polling is the sole channel for routine completions. But workers DO self-fire human-blocking-tool notifications (no `!IS_WORKER` guard on MCQ detection). Routing decision: routine state transitions delegate upward, urgent interrupts self-report. Priority determines the delegation path.
+
+**Key design choice:** Focus detection via `cmux identify` — checks if `caller.surface_ref === focused.surface_ref`. Third iteration: (1) 30s interaction window → (2) always-notify → (3) precise cmux focus check. Notifications suppressed ONLY when the user is literally looking at the surface. For fleet: each worker checks its own focus independently.
 
 **Platform gotcha:** cmux has a built-in `claude_code` status key. Extensions must call `clearBuiltinStatus()` on every `setStatus()` to prevent collision.
 

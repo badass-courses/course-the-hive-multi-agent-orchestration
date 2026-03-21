@@ -59,35 +59,37 @@ Maps each breakdown to the tool that fixes it and the essential question it answ
 
 Seven modules arranged by the causal chain — each layer solves a real problem created by the previous one.
 
-> **Status: emerging.** Based on the spec's natural phasing.
+> **Status: ALL MODULES COMPLETE.** 10/10 lessons written (2,237 lines), zero stubs. Modules 0-2 implementation-grounded. 5 of 10 lessons authored by spawn_pi workers.
 
-### Module 1: The Foundation (Layer 2 — what exists)
+### Module 0: The Terminal Fabric ✓ WRITTEN
 
-Establishes the cmux mental model — workspaces, surfaces, and the pi-cmux extension that makes agent work visible.
+3 lessons (The Control Plane, The Bridge, The Fork Bomb). Establishes the cmux mental model — workspaces, surfaces, and the pi-cmux extension that makes agent work visible.
 
 - cmux concepts: workspaces, surfaces, refs
 - The pi-cmux extension: how sidebar status, notifications, tool activity work
 - Worker mode and fork-bomb prevention
 
-### Module 2: Spawning the Fleet (spawn-pi)
+### Module 1: Spawning Workers ✓ WRITTEN
 
-The first tool learners build: spawning worker agents into visible cmux workspaces and controlling their lifecycle.
+First tool learners build: spawning worker agents into visible cmux workspaces and controlling their lifecycle.
+
+4 lessons written (2 by spawn_pi workers). Your First Spawn, Fleet Lifecycle, Shell Escaping, When Designs Collapse.
 
 - `spawn_pi` tool: creating visible worker agents
 - Agent identity: UUID → workspace → task → dashboard
 - `read_agent` / `send_agent` / `kill_agent`
 - Extension loading for workers (curated extension sets)
 
-### Module 3: Eyes on the Hive (fleet dashboard)
+### Module 2: Eyes on the Fleet ✓ WRITTEN
 
-Builds the fleet tracker and TUI dashboard so you can monitor all agents from one place.
+3 lessons written (all by spawn_pi workers). Completion Detection, The Attention Model, Fleet Dashboard. Builds the fleet tracker and TUI dashboard so you can monitor all agents from one place.
 
 - Fleet tracker: in-memory state from spawn operations
 - TUI widget: live rendering of agent status
 - cmux sidebar sync: fleet status visible from all workspaces
 - Adaptive polling (active vs. idle agents)
 
-### Module 4: The Task Graph (pi-tasks integration)
+### Module 3: The Task Graph (pi-tasks integration)
 
 Introduces task DAGs, dependency resolution, and shared file-backed coordination between agents.
 
@@ -97,7 +99,7 @@ Introduces task DAGs, dependency resolution, and shared file-backed coordination
 - Auto-cascade: completed tasks trigger dependents
 - Worker claim protocol
 
-### Module 5: The Headless Pool (RPC bridge)
+### Module 4: The Headless Pool (RPC bridge)
 
 Adds headless RPC workers for throughput — when you don't need visibility, skip the workspace.
 
@@ -106,7 +108,7 @@ Adds headless RPC workers for throughput — when you don't need visibility, ski
 - When to use visible vs. headless workers
 - Fleet dashboard integration for RPC workers
 
-### Module 6: Cross-Session Coordination
+### Module 5: Cross-Session Coordination
 
 Coordination patterns across sessions: message passing, supervisor loops, and the attention service.
 
@@ -116,7 +118,7 @@ Coordination patterns across sessions: message passing, supervisor loops, and th
 - Supervisor loop: nudge → restart → abandon
 - Attention service: armed/fingerprint/focus-aware
 
-### Module 7: The Full Rig
+### Module 6: The Full Rig
 
 The capstone — orchestrator agent with tools, phase pipelines, boomerang pattern, and full deployment.
 

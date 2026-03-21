@@ -113,12 +113,17 @@ export class HiveGraph {
     ).map(([p]) => p).sort((a, b) => a - b);
     const nodeBranches = this.branchesFor(title);
 
-    // Get layer and phase if present
-    const meta = this.q(
-      '[:find ?layer ?phase :in $ ?title :where [?e "node/title" ?title] [(get-else $ ?e "node/layer" nil) ?layer] [(get-else $ ?e "node/phase" nil) ?phase]]',
+    // Get layer and phase if present (separate queries — DataScript doesn't support get-else with nil default)
+    const layerResult = this.q(
+      '[:find ?layer :in $ ?title :where [?e "node/title" ?title] [?e "node/layer" ?layer]]',
       title
     );
-    const [layer, phase] = meta.length > 0 ? meta[0] : [null, null];
+    const phaseResult = this.q(
+      '[:find ?phase :in $ ?title :where [?e "node/title" ?title] [?e "node/phase" ?phase]]',
+      title
+    );
+    const layer = layerResult.length > 0 ? layerResult[0][0] : null;
+    const phase = phaseResult.length > 0 ? phaseResult[0][0] : null;
 
     return { title, type, status, summary, patterns, branches: nodeBranches, layer, phase };
   }

@@ -302,6 +302,7 @@ while true; do
       PI_ARGS+=(--session "$SESSION_FILE" -c)
       MSG="Watchdog signals arrived. Read: cat ${GARDENER_INBOX}"
     else
+      PI_ARGS+=(--no-session)
       MSG="Watchdog signals to process. Read: cat ${GARDENER_INBOX}"
     fi
 
