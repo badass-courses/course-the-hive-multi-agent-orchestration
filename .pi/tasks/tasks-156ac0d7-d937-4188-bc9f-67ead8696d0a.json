@@ -1,0 +1,17 @@
+{
+  "nextId": 2,
+  "tasks": [
+    {
+      "id": "1",
+      "subject": "Write lesson 01-the-bridge.mdx — pi-cmux extension anatomy",
+      "description": "Full lesson covering pi-cmux extension lifecycle hooks, guards, sidebar status helpers, and the cmux/cmuxSafe wrapper pattern. Read stub, read cmux.ts source, write lesson in direct voice.",
+      "status": "completed",
+      "activeForm": "Writing the-bridge lesson",
+      "metadata": {},
+      "blocks": [],
+      "blockedBy": [],
+      "createdAt": 1773882245522,
+      "updatedAt": 1773882386203
+    }
+  ]
+}

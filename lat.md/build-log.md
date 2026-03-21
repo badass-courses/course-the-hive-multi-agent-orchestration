@@ -552,3 +552,50 @@ The attention model gained a third signal path: human-blocking tools (currently 
 **Course relevance:** This delegation asymmetry is the first instance of a pattern that scales to autonomous orchestration. The supervisor loop will need the same priority routing: aggregate routine signals (task completions, progress updates), escalate urgent signals (failures, stuck agents, budget overruns) directly to the human. Priority determines whether you delegate or self-report.
 
 **Extension size:** 1249 lines (up from ~1228 — 21 lines net for human-blocking tools + heartbeat priority).
+
+## Structured Logging for Fleet Operations
+
+**Type:** decision
+**Date:** 2026-03-21
+
+Commit `dd69f62` added 28 lines of structured logging to fleet operations in cmux.ts (now 1282 lines). First systematic use of cmux's `log` API in pi-cmux.
+
+**What was added:**
+- `spawnLog` diagnostic envelope — structured JSON object capturing the full spawn decision tree: `agentId`, `fleetSize`, `isFirstWorker`, `directionParam` (requested) vs `directionResolved` (actual), `splitMethod` (new-split vs new-pane), `existingWorkerRef`, `paneResult`
+- Five log callsites: spawn success, spawn failure, kill success, kill failure, agent idle detection
+- All use `cmuxSafe("log", "--level", "info/error", "--source", "fleet", "--", msg)` — fire-and-forget, workspace-scoped sidebar log
+- `clear-log` on `session_start` — clean slate per session
+
+**Why it matters:**
+Previously all pi-cmux observability was sidebar status strings (point-in-time: "Running", "Idle", "Needs input"). The `cmux log` channel adds temporal context — event history of what happened and why. Sidebar shows current state; log shows the sequence of fleet events that led there.
+
+The `spawnLog` envelope specifically captures the decision tree, not just the outcome. The four-iteration split targeting debugging saga (always-right → new-split with code bug → focus-pane workaround → clean new-split) would have been immediately diagnosable: `splitMethod` + `existingWorkerRef` + `paneResult` shows which code path was taken and what cmux returned.
+
+**Observability surface inventory (updated):**
+1. **cmux sidebar status** — point-in-time per-agent state (Running/Idle/Needs input). Cross-workspace visible.
+2. **cmux sidebar log** — temporal fleet event stream (spawns, kills, idle detections). Workspace-scoped, filterable by `--source fleet`. **NEW**
+3. **Pi TUI widget** — aggregate dashboard in orchestrator session. Not yet implemented (Phase 2).
+4. **Pi message API** — `pi.sendMessage()` for orchestrator-directed signals (completion detection uses this).
+
+**Pattern:** "Log the decision context, not just the outcome." This is the infrastructure pattern for diagnosable fleet operations — and it's prerequisite for autonomous orchestration, where the supervisor loop needs structured event history to make recovery decisions.
+
+## pnMatch Scoping Bug — spawn_pi Broken for All External Callers
+
+**Type:** incident
+**Date:** 2026-03-21
+
+spawn_pi was broken for every session that loaded the extension after the paneRef commit (`8487814`). The `const pnMatch` was declared inside a block scope `{ ... }` but referenced outside it for the `paneRef` assignment. Every call threw `pnMatch is not defined`.
+
+**How it was found:** The course-builder session (`cbcdc629`) attempted 4 spawn_pi calls — all failed silently with `pnMatch is not defined`. The LLM gave up and switched to codex workers. Three passes with the session reader missed it because the 1.5MB transcript was truncated past the failures. A raw `grep -n "spawn_pi"` on the JSONL found the error in the tool results instantly.
+
+**Why our tests didn't catch it:** Our test spawns in the hive session worked because THIS session loaded the extension BEFORE the paneRef commit. The in-memory code was the old version without the scoping bug. Only fresh sessions (new pi starts after the commit) hit the broken code.
+
+**The fix:** Hoist `let pnMatch` above the block scope (`35390dc`). One line change.
+
+**Lessons:**
+1. Block scoping in TypeScript catches variable leaks — but when you WANT the variable outside the block, moving from `const` inside to `let` outside is easy to forget.
+2. Session readers truncate large transcripts — raw JSONL grep is the reliable fallback.
+3. Testing in the same session that made the change is not testing — the extension loads once at startup. You need a FRESH session to test extension changes.
+4. This is exactly why we added structured logging (`dd69f62`) in the same session. The logging was added AFTER the bug — classic post-incident observability pattern.
+
+**Course relevance:** Module 2 should teach: "your monitoring infrastructure exists because something already went wrong without it." The pnMatch bug → logging commit → future bugs caught is the lifecycle of operational tooling.

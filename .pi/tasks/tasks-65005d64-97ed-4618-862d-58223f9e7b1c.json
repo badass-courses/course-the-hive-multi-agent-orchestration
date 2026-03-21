@@ -1,0 +1,17 @@
+{
+  "nextId": 2,
+  "tasks": [
+    {
+      "id": "1",
+      "subject": "Write the \"Your First Spawn\" lesson",
+      "description": "Write the full lesson for content/00-the-hive-multi-agent-orchestration/01-spawning-workers/00-your-first-spawn.mdx. Read stub, read spawn_pi tool in pi-cmux/cmux.ts, cover AgentInfo/fleet Map, spawn_pi params, implementation walkthrough, actual code, end with spawning test worker + read_agent.",
+      "status": "completed",
+      "activeForm": "Writing the Your First Spawn lesson",
+      "metadata": {},
+      "blocks": [],
+      "blockedBy": [],
+      "createdAt": 1773882263808,
+      "updatedAt": 1773882517365
+    }
+  ]
+}

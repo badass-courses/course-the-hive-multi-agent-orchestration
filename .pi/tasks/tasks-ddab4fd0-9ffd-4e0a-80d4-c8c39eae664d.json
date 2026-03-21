@@ -1,0 +1,17 @@
+{
+  "nextId": 2,
+  "tasks": [
+    {
+      "id": "1",
+      "subject": "Write \"The Control Plane\" lesson for 00-the-control-plane.mdx",
+      "description": "Write the full lesson covering cmux as agent infrastructure. Read stub, research/01-ARCHITECTURE.md (Layer 0), lat.md/architecture.md. Cover: cmux tree output, workspace/pane/surface model, refs, terminal/browser surfaces, sidebar as cross-workspace status. Voice: direct, \"you\" not \"we\", present tense.",
+      "status": "completed",
+      "activeForm": "Writing The Control Plane lesson",
+      "metadata": {},
+      "blocks": [],
+      "blockedBy": [],
+      "createdAt": 1773882236756,
+      "updatedAt": 1773882529509
+    }
+  ]
+}
