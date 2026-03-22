@@ -599,3 +599,19 @@ spawn_pi was broken for every session that loaded the extension after the paneRe
 4. This is exactly why we added structured logging (`dd69f62`) in the same session. The logging was added AFTER the bug — classic post-incident observability pattern.
 
 **Course relevance:** Module 2 should teach: "your monitoring infrastructure exists because something already went wrong without it." The pnMatch bug → logging commit → future bugs caught is the lifecycle of operational tooling.
+
+## First Retroactive Content Sync — Spawn Lesson Updated
+
+**Type:** process
+**Date:** 2026-03-21
+
+Commit `2aae3cf` retroactively updated `your-first-spawn.mdx` to match the current cmux.ts implementation. The lesson had been written during an intermediate implementation state (simple `new-pane` single-path approach) and diverged as the pane topology evolved through 4 iterations + the pnMatch scoping fix.
+
+**What was updated:**
+- Pane creation code now shows the full adaptive split: `isFirstWorker` conditional, `new-split down --surface` for subsequent workers, `pnMatch` hoisted above block scope
+- Explanation text references "When Designs Collapse" for the iteration story instead of inline explanation
+- Resize only fires for first worker
+
+**Process insight:** Build→Capture→Iterate has a hidden fourth step: **Re-sync**. Content written during active development will drift as the implementation stabilizes. Previous lessons were all written AFTER implementation stabilized (Modules 0-2 complete before most content). This is the first time content was written at an intermediate state and needed updating.
+
+**Mitigation:** Before writing content for implementation code, check if the implementation is still evolving. If it is, either wait for stabilization or accept a re-sync pass later. The build-log captures decisions; the lesson captures the stable outcome.

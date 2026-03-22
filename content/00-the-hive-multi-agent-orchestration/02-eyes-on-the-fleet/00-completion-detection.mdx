@@ -15,61 +15,119 @@ Most agent tutorials teach you tools. Functions the LLM calls. spawn_pi is a too
 
 The completion detection loop is infrastructure. It runs on a timer, outside LLM turns. It observes worker state and decides when to wake the orchestrator. This is the foundation of autonomous orchestration — the extension actively manages the fleet, not the LLM reactively checking on it.
 
-## The detection strategy
+## What we tried first: screen scraping
 
-How do you know a worker is idle? Two conditions:
-
-1. **Pi at input prompt**: Cost footer visible without spinner
-2. **Shell fallback**: Raw shell prompt (worker exited pi)
-
-The code reads each worker's surface and tests both patterns:
+The obvious approach: read each worker's terminal screen and look for patterns. Pi shows a cost footer when idle, a spinner when working. Read the last few lines, regex match, done.
 
 ```ts
+// ❌ The original approach — screen scraping
 const HAS_PI_FOOTER = /\$[0-9]+\.[0-9]+/;
 const IS_WORKING = /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s|Working|Thinking/;
-const IDLE_SHELL_RE = /^[❯$]\s*$/m;
 
 const screen = cmuxSafe("read-screen", "--surface", agent.surfaceRef, "--lines", "5");
 const piIdle = HAS_PI_FOOTER.test(screen) && !IS_WORKING.test(screen);
-
-if (piIdle || IDLE_SHELL_RE.test(screen)) {
-  // worker is idle
-}
 ```
 
-The original design assumed workers would exit to shell when done. But interactive pi workers never exit — they stay in pi's TUI, waiting for the next prompt. State detection requires rendering-layer awareness, not process-level signals.
+This failed. Ghostty surfaces for programmatically created terminals don't initialize reliably — the surface exists in cmux's data model but the terminal emulator hasn't rendered anything yet. `read-screen` returns empty strings or stale content. You're regex-matching against nothing.
 
-## The debounce bug
+Even when surfaces did initialize, the approach was fragile. Workers briefly show the cost footer between tool calls — a fraction of a second where the spinner disappears but work continues. That meant debounce counters, idle thresholds, and an escalating arms race against false positives.
 
-First dogfood session: spawned 2 workers to write lessons. Completion detection immediately fired false positives. Workers briefly show the cost footer between tool calls — a fraction of a second where the spinner disappears but work continues.
+The whole approach was wrong. Scraping a rendering layer for state that the application already knows is working backwards.
 
-The fix: state machine with debounce counter.
+## The IPC approach: workers write, orchestrator reads
+
+The fix inverts the information flow. Workers already know their own state — pi fires `agent_start`, `agent_end`, and tool events as lifecycle hooks. Instead of the orchestrator guessing by reading screens, **workers write status files and the orchestrator reads them.**
+
+The IPC directory lives at `$TMPDIR/pi-fleet/`. Each worker writes a JSON file named by its agent ID:
 
 ```ts
-const IDLE_POLLS_REQUIRED = 2; // debounce false positives
+const FLEET_IPC_DIR = path.join(process.env.TMPDIR || "/tmp", "pi-fleet");
 
-if (piIdle || IDLE_SHELL_RE.test(screen)) {
-  agent.idleCount++;
-  if (agent.idleCount < IDLE_POLLS_REQUIRED) continue;
-  
-  agent.status = "idle";
-  // fire completion event
-} else {
-  agent.idleCount = 0; // reset on any activity
+interface FleetStatusFile {
+  agentId: string;
+  status: "running" | "idle" | "needs-input";
+  timestamp: number;
+  turnCount?: number;
+}
+
+function writeFleetStatus(
+  agentId: string, 
+  status: FleetStatusFile["status"], 
+  extra?: Partial<FleetStatusFile>
+): void {
+  try {
+    mkdirSync(FLEET_IPC_DIR, { recursive: true });
+    const data: FleetStatusFile = { agentId, status, timestamp: Date.now(), ...extra };
+    writeFileSync(path.join(FLEET_IPC_DIR, `${agentId}.json`), JSON.stringify(data) + "\n");
+  } catch { /* best-effort */ }
+}
+
+function readFleetStatus(agentId: string): FleetStatusFile | null {
+  try {
+    const raw = readFileSync(path.join(FLEET_IPC_DIR, `${agentId}.json`), "utf-8");
+    return JSON.parse(raw.trim());
+  } catch { return null; }
 }
 ```
 
-Two consecutive idle polls = truly idle. Any activity resets the counter. Simple state machine beats regex tuning every time.
+No regex. No debounce. A JSON file either says `"idle"` or it doesn't.
+
+## Passing identity to workers
+
+Workers need to know their own agent ID so they can write to the right file. The orchestrator passes it as an environment variable when spawning:
+
+```ts
+const fullCmd = `cd ${cwd} && PI_CMUX_ROLE=worker PI_CMUX_AGENT_ID=${agentId} pi --model ${model} @${promptFile}`;
+```
+
+The worker extension picks it up at load time:
+
+```ts
+const IS_WORKER = process.env.PI_CMUX_ROLE === "worker";
+const WORKER_AGENT_ID = process.env.PI_CMUX_AGENT_ID || null;
+```
+
+Two environment variables wire the whole system together. `PI_CMUX_ROLE` tells the extension to behave as a worker (no session naming, no subprocess spawns). `PI_CMUX_AGENT_ID` gives it a name to write status files under.
+
+## Writing status on lifecycle events
+
+The worker hooks into pi's lifecycle events — the same hooks the extension already uses for sidebar status and notifications:
+
+```ts
+pi.on("agent_start", async () => {
+  // Worker IPC: signal orchestrator that we're running
+  if (IS_WORKER && WORKER_AGENT_ID) writeFleetStatus(WORKER_AGENT_ID, "running");
+});
+
+pi.on("agent_end", async (event, ctx) => {
+  // Worker IPC: signal orchestrator that we're idle
+  if (IS_WORKER && WORKER_AGENT_ID) writeFleetStatus(WORKER_AGENT_ID, "idle", { turnCount: _turnCount });
+});
+```
+
+And the key addition — tools that block on human input (like `mcq`) write `"needs-input"` so the orchestrator can distinguish between "working" and "stuck waiting for the user":
+
+```ts
+const HUMAN_BLOCKING_TOOLS = new Set(["mcq"]);
+
+pi.on("tool_execution_start", async (event) => {
+  if (HUMAN_BLOCKING_TOOLS.has(event.toolName)) {
+    if (IS_WORKER && WORKER_AGENT_ID) writeFleetStatus(WORKER_AGENT_ID, "needs-input");
+  }
+});
+```
+
+Three events, three status writes. The worker declares its own state at the exact moment it changes. No sampling, no guessing, no race conditions.
 
 ## Waking the orchestrator
 
-When a worker idles out, the extension sends a message to pi with `triggerTurn: true`:
+When a worker's status file says idle or needs-input, the extension sends a message to pi with `triggerTurn: true`:
 
 ```ts
 pi.sendMessage(
   { 
     customType: "agent-completion",
-    content: `🐝 Agent ${id} has finished and is idle.\nPrompt: ${agent.prompt}\nSurface: ${agent.surfaceRef}`,
+    content: `🐝 Agent ${id} has ${reason}.\nPrompt: ${agent.prompt}\nSurface: ${agent.surfaceRef}`,
     display: true 
   },
   { triggerTurn: true }
@@ -86,8 +144,8 @@ The polling loop manages its own lifecycle:
 
 ```ts
 let _completionPollTimer: ReturnType<typeof setInterval> | null = null;
-const COMPLETION_POLL_MS = 5000;
-const SPAWN_GRACE_MS = 15000;
+const COMPLETION_POLL_MS = 3000;
+const SPAWN_GRACE_MS = 5000;
 
 function startCompletionPolling(): void {
   if (_completionPollTimer) return; // already running
@@ -100,17 +158,27 @@ function startCompletionPolling(): void {
     
     for (const [id, agent] of fleet) {
       if (agent.status === "idle" || agent.status === "completed" || agent.status === "failed") continue;
-      if (Date.now() - agent.spawnedAt < SPAWN_GRACE_MS) continue; // boot grace period
+      if (Date.now() - agent.spawnedAt < SPAWN_GRACE_MS) continue;
       
-      // ... detection logic
+      const ipcStatus = readFleetStatus(id);
+      if (!ipcStatus) continue; // no status file yet
+
+      if (ipcStatus.status === "idle" || ipcStatus.status === "needs-input") {
+        agent.status = "idle";
+        // fire completion event...
+      } else if (ipcStatus.status === "running" && agent.status === "starting") {
+        agent.status = "running"; // worker confirmed it's alive
+      }
     }
   }, COMPLETION_POLL_MS);
 }
 ```
 
-`startCompletionPolling()` is called when the first worker spawns. `stopCompletionPolling()` runs when the fleet empties. The 15-second grace period lets pi boot completely before state detection begins.
+`startCompletionPolling()` is called when the first worker spawns. `stopCompletionPolling()` runs when the fleet empties. The 5-second grace period lets the worker process boot and write its first status file — much shorter than the 15 seconds required for screen scraping, because a `writeFileSync` happens immediately on `agent_start`, no terminal rendering required.
 
-Five-second polling interval balances responsiveness with CPU overhead. Fast enough to feel immediate, slow enough not to spam cmux read operations.
+Three-second polling interval balances responsiveness with filesystem overhead. The orchestrator isn't hammering `read-screen` on multiple surfaces — it's reading small JSON files from a tmpdir. Cheap and deterministic.
+
+Notice what disappeared: the debounce counter. No `idleCount`, no `IDLE_POLLS_REQUIRED`. When a worker writes `"idle"`, it means idle. The worker knows its own state with certainty. The whole category of false-positive bugs evaporates when you stop trying to infer state from rendering artifacts.
 
 ## The full loop
 
@@ -118,46 +186,38 @@ Here's the complete implementation:
 
 ```ts
 let _completionPollTimer: ReturnType<typeof setInterval> | null = null;
-const COMPLETION_POLL_MS = 5000;
-const SPAWN_GRACE_MS = 15000;
-const IDLE_POLLS_REQUIRED = 2;
-
-const HAS_PI_FOOTER = /\$[0-9]+\.[0-9]+/;
-const IS_WORKING = /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s|Working|Thinking/;
-const IDLE_SHELL_RE = /^[❯$]\s*$/m;
+const COMPLETION_POLL_MS = 3000;
+const SPAWN_GRACE_MS = 5000;
 
 function startCompletionPolling(): void {
   if (_completionPollTimer) return;
-  
+
   _completionPollTimer = setInterval(() => {
-    if (fleet.size === 0) { 
-      stopCompletionPolling(); 
-      return; 
+    if (fleet.size === 0) {
+      stopCompletionPolling();
+      return;
     }
 
     for (const [id, agent] of fleet) {
       if (agent.status === "idle" || agent.status === "completed" || agent.status === "failed") continue;
       if (Date.now() - agent.spawnedAt < SPAWN_GRACE_MS) continue;
 
-      const screen = cmuxSafe("read-screen", "--surface", agent.surfaceRef, "--lines", "5");
-      if (!screen) continue;
+      const ipcStatus = readFleetStatus(id);
+      if (!ipcStatus) continue;
 
-      const piIdle = HAS_PI_FOOTER.test(screen) && !IS_WORKING.test(screen);
-      if (piIdle || IDLE_SHELL_RE.test(screen)) {
-        agent.idleCount++;
-        if (agent.idleCount < IDLE_POLLS_REQUIRED) continue;
-
+      if (ipcStatus.status === "idle" || ipcStatus.status === "needs-input") {
         agent.status = "idle";
+        const reason = ipcStatus.status === "needs-input" ? "needs input" : "finished";
         pi.sendMessage(
-          { 
+          {
             customType: "agent-completion",
-            content: `🐝 Agent ${id} has finished and is idle.\nPrompt: ${agent.prompt}\nSurface: ${agent.surfaceRef}`,
-            display: true 
+            content: `🐝 Agent ${id} has ${reason}.\nPrompt: ${agent.prompt}\nSurface: ${agent.surfaceRef}`,
+            display: true,
           },
-          { triggerTurn: true }
+          { triggerTurn: true },
         );
-      } else {
-        agent.idleCount = 0;
+      } else if (ipcStatus.status === "running" && agent.status === "starting") {
+        agent.status = "running";
       }
     }
   }, COMPLETION_POLL_MS);
@@ -170,6 +230,8 @@ function stopCompletionPolling(): void {
   }
 }
 ```
+
+Compare this to the screen-scraping version: no regex constants, no idle counters, no debounce thresholds. The complexity moved to the write side (three `writeFleetStatus` calls in lifecycle hooks) and the read side became trivial. That's the right trade — the side with ground truth does the work, the side making decisions stays simple.
 
 This loop is the bridge between spawning workers and truly autonomous orchestration. Workers complete, the extension notices, the LLM gets woken up to decide what happens next. No manual polling, no forgotten workers, no silent failures.
 

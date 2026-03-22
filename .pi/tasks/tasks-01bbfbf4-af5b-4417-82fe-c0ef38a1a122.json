@@ -1,0 +1,17 @@
+{
+  "nextId": 2,
+  "tasks": [
+    {
+      "id": "1",
+      "subject": "Update completion detection lesson for IPC architecture",
+      "description": "Update content/00-the-hive-multi-agent-orchestration/02-eyes-on-the-fleet/00-completion-detection.mdx to reflect the new IPC architecture (status files instead of read-screen polling). Read existing lesson, update code blocks and explanations while preserving voice/structure.",
+      "status": "completed",
+      "activeForm": "Updating completion detection lesson",
+      "metadata": {},
+      "blocks": [],
+      "blockedBy": [],
+      "createdAt": 1774139454779,
+      "updatedAt": 1774139564830
+    }
+  ]
+}
