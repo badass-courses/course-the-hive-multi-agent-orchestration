@@ -1,0 +1,17 @@
+{
+  "nextId": 2,
+  "tasks": [
+    {
+      "id": "1",
+      "subject": "Split pi-cmux into base + subagents extensions",
+      "description": "Split the monolithic pi-cmux extension into two: pi-cmux (stable base) and pi-cmux-subagents (fleet tools). Worker IPC hooks stay in pi-cmux since workers load it. Orchestrator fleet tools go in subagents.",
+      "status": "completed",
+      "activeForm": "Splitting pi-cmux into two extensions",
+      "metadata": {},
+      "blocks": [],
+      "blockedBy": [],
+      "createdAt": 1774375508323,
+      "updatedAt": 1774375846869
+    }
+  ]
+}

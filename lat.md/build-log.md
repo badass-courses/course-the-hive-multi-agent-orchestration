@@ -615,3 +615,40 @@ Commit `2aae3cf` retroactively updated `your-first-spawn.mdx` to match the curre
 **Process insight:** Build→Capture→Iterate has a hidden fourth step: **Re-sync**. Content written during active development will drift as the implementation stabilizes. Previous lessons were all written AFTER implementation stabilized (Modules 0-2 complete before most content). This is the first time content was written at an intermediate state and needed updating.
 
 **Mitigation:** Before writing content for implementation code, check if the implementation is still evolving. If it is, either wait for stabilization or accept a re-sync pass later. The build-log captures decisions; the lesson captures the stable outcome.
+
+## Completion Detection Architecture Inverted: Screen Scraping → File IPC
+
+**Type:** decision
+**Date:** 2026-03-21
+
+Commit `97c52d5` replaced the entire read-screen polling infrastructure with file-based IPC. 63 insertions, 29 deletions in cmux.ts (now 1317 lines).
+
+**What was removed:**
+- `HAS_PI_FOOTER` regex (`/\$[0-9]+\.[0-9]+/`)
+- `IS_WORKING` regex (`/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s|Working|Thinking/`)
+- `IDLE_SHELL_RE` regex (`/^[❯$]\s*$/m`)
+- `idleCount` debounce counter on AgentInfo
+- `IDLE_POLLS_REQUIRED` constant
+- All `cmuxSafe("read-screen", ...)` calls in the polling loop
+
+**What replaced it:**
+- `FleetStatusFile` interface: `{ agentId, status, timestamp, turnCount? }`
+- `writeFleetStatus()` / `readFleetStatus()` / `clearFleetStatus()` — simple JSON file I/O in `$TMPDIR/pi-fleet/`
+- `PI_CMUX_AGENT_ID` env var passed at spawn to identify workers
+- Three write callsites: `agent_start` → running, `agent_end` → idle, `tool_execution_start` (MCQ) → needs-input
+- `session_shutdown` → clearFleetStatus (cleanup)
+- Poll interval: 3s (was 5s), grace period: 5s (was 15s)
+
+**Root cause of migration:** Ghostty surfaces for programmatically created terminals (`new-pane --type terminal`) don't initialize reliably. `read-screen` returns empty strings or stale content. The regex detection pipeline was fundamentally unreliable — not a tuning problem but a platform constraint. You can't regex-match against nothing.
+
+**Why file IPC is structurally better:**
+1. Workers KNOW their own state (lifecycle hooks fire deterministically) — no inference needed
+2. No debounce required — `writeFleetStatus("idle")` means idle, period
+3. No surface init race — `writeFileSync` works immediately, no terminal rendering dependency
+4. Simpler orchestrator loop — read JSON, check status, done
+
+**Pattern recognition:** This is the third instance of "filesystem as coordination bus" in the stack: (1) spawn_pi prompt delivery via temp file + @file, (2) fleet status IPC via $TMPDIR/pi-fleet/, (3) future shared stores + file reservations in Phase 3. The filesystem keeps winning as the cross-process coordination primitive because it's the lowest-common-denominator IPC that works across pi sessions, cmux workspaces, and shell boundaries without shared memory or sockets.
+
+**Lesson impact:** `00-completion-detection.mdx` was fully rewritten (not just synced) to teach the IPC approach. The old screen-scraping approach survives as "what we tried first" — failure-first pedagogy. First lesson to be architecturally rewritten rather than code-drift synced.
+
+**Extension size:** 1317 lines (up from 1283 — net +34 for IPC infrastructure replacing screen scraping).

@@ -1,0 +1,15 @@
+{
+  "providerId": "the-hive-multi-agent-orchestration-filesystem",
+  "slug": "the-hive-multi-agent-orchestration",
+  "title": "The Hive: Multi-Agent Orchestration",
+  "description": "Build and operate multi-agent systems using cmux as the control plane — visible, steerable, auditable fleet orchestration from your terminal.",
+  "status": "draft",
+  "format": "tutorial",
+  "created": "2026-03-18",
+  "authors": [
+    { "name": "Joel Hooks", "role": "author", "url": "https://joelhooks.com" }
+  ],
+  "tutorialDirectory": "content/00-the-hive-multi-agent-orchestration",
+  "companionSkillPath": "companion/SKILL.md",
+  "lessonCompanions": {}
+}
