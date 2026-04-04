@@ -652,3 +652,33 @@ Commit `97c52d5` replaced the entire read-screen polling infrastructure with fil
 **Lesson impact:** `00-completion-detection.mdx` was fully rewritten (not just synced) to teach the IPC approach. The old screen-scraping approach survives as "what we tried first" — failure-first pedagogy. First lesson to be architecturally rewritten rather than code-drift synced.
 
 **Extension size:** 1317 lines (up from 1283 — net +34 for IPC infrastructure replacing screen scraping).
+
+## Fleet Tools Extracted to pi-cmux-subagents
+
+**Type:** decision
+**Date:** 2026-03-24
+
+Commit `d31dc5e` in pi-cmux removes 491 lines of fleet orchestration code. Commit `769d0af` creates `pi-cmux-subagents` as a new package at `~/Code/joelhooks/pi-cmux-subagents/`. The single-extension model is now a two-package composition.
+
+**pi-cmux (831 lines, down from 1317) retains:**
+- All base cmux integration: sidebar, lifecycle hooks, heartbeat, session naming, notifications, focus detection
+- Worker-side IPC writes: `writeFleetStatus()` / `clearFleetStatus()` in lifecycle hooks
+- `PI_CMUX_ROLE` / `PI_CMUX_AGENT_ID` env var handling
+- Three base tools: `cmux`, `cmux_status`, `cmux_notify`
+- MCQ attention model, `_waitingForHuman` flag
+- Worker mode gating throughout
+
+**pi-cmux-subagents (488 lines) gets:**
+- All 5 fleet tools: `spawn_pi`, `read_agent`, `send_agent`, `kill_agent`, `list_agents`
+- Fleet tracker: `AgentInfo`, `fleet` Map, `MAX_AGENTS`
+- Completion detection polling: `readFleetStatus()`, `startCompletionPolling()`, `pi.sendMessage({triggerTurn:true})`
+- Session shutdown fleet cleanup
+- Own `cmux` / `cmuxSafe` / `hasCmux` wrappers (deliberately duplicated, not shared)
+
+**This partially inverts the earlier "Extend pi-cmux, Don't Fork" decision.** The fleet tools ARE in a separate package — but it's a deliberate split into composable layers, not a fork. Workers load only pi-cmux (visibility + IPC). Orchestrators load both. The dependency is one-directional: subagents depends on pi-cmux lifecycle hooks writing IPC status files.
+
+**Extension composition pattern established:** Pi's extension API cleanly supports two independent extensions in the same session, each registering their own tools and lifecycle handlers. This opens a compositional path for future phases: pi-cmux-tasks (Phase 3), pi-cmux-rpc (Phase 4), pi-cmux-supervisor (Phase 5) could each be independent packages composing on the same base.
+
+**Content impact:** All 10 written lessons reference `cmux.ts` as a single file containing fleet tools. Modules 1-2 need re-sync — fleet tool code is now in `subagents.ts` in a separate package. The line-count-as-complexity-budget narrative in architecture.md also needs updating (now measured per-package).
+
+**Course relevance:** The split itself is a teachable moment — "when does a single extension outgrow its package?" The answer: when two distinct user roles (worker vs orchestrator) need different subsets. The composition boundary IS the role boundary. This maps cleanly to the course's progression: Module 0 teaches pi-cmux (base), Modules 1-2 teach pi-cmux-subagents (fleet).

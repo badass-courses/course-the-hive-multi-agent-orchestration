@@ -9,7 +9,7 @@ Five layers from terminal fabric to orchestrator, each independent and composabl
 ```
 Layer 4: Orchestrator          ← the human's pi session (opus)
 Layer 3: pi-tasks              ← task DAG, shared stores, dependency resolution
-Layer 2: cmux Extension        ← pi ↔ cmux bridge (EXISTS — pi-cmux)
+Layer 2: cmux Extensions       ← pi-cmux (bridge) + pi-cmux-subagents (fleet tools)
 Layer 1: Pi Agent Runtime      ← independent pi processes per workspace
 Layer 0: cmux Terminal Fabric  ← workspaces, panes, surfaces, sidebar, notifications
 ```
@@ -33,11 +33,14 @@ Each workspace runs an independent pi process.
 - **Extension API** — 30+ lifecycle events, tool registration, EventBus
 - **Session management** — fork, navigate tree, compact, export
 
-## Layer 2: cmux Extension (Bridge) — EXISTS + FLEET TOOLS (Phase 1)
+## Layer 2: cmux Extensions (Bridge + Fleet) — TWO PACKAGES
 
-The `pi-cmux` extension. Bridges pi ↔ cmux. 1317 lines, two modes:
+Layer 2 is now **two composable Pi extensions** that load independently:
 
-**Shared (all sessions):**
+### pi-cmux (Base Infrastructure) — 831 lines
+
+The visibility layer. Loaded by ALL sessions (orchestrator and workers).
+
 - Sidebar status (Running/Idle/Needs input) with heartbeat timer
 - Session naming via haiku subprocess (inflection-point renames)
 - Live tool activity display in sidebar
@@ -45,8 +48,14 @@ The `pi-cmux` extension. Bridges pi ↔ cmux. 1317 lines, two modes:
 - Focus-aware notifications via `cmux identify` + peon-ping
 - Three base tools: `cmux`, `cmux_status`, `cmux_notify`
 - Worker mode (`PI_CMUX_ROLE=worker`) — keeps visibility, blocks spawning
+- **Worker-side IPC writes:** `writeFleetStatus()` / `clearFleetStatus()` in lifecycle hooks — workers declare their own state to `$TMPDIR/pi-fleet/<agentId>.json`
+- `PI_CMUX_ROLE` and `PI_CMUX_AGENT_ID` env var handling
 
-**Orchestrator only (`!IS_WORKER`):**
+### pi-cmux-subagents (Fleet Orchestration) — 488 lines
+
+Separate package (`@joelhooks/pi-cmux-subagents`). Loaded by orchestrators only. Depends on pi-cmux being loaded first for worker-side IPC writes.
+
+**Tools (gated by `!IS_WORKER`, returns early if worker):**
 - `spawn_pi` — split a visible worker pane in the current workspace (prompt via @file, interactive TUI, pane resizing)
 - `read_agent` — read a worker's terminal output via `cmux read-screen`
 - `send_agent` — steer a worker mid-flight via `cmux send`
@@ -56,7 +65,7 @@ The `pi-cmux` extension. Bridges pi ↔ cmux. 1317 lines, two modes:
 - Spawn mechanics: Worker column topology. First worker: `new-pane --type terminal --direction right` + `resize-pane -L --amount 40` (creates worker column ~1/3 width). Subsequent workers: `new-split down --surface <existing-worker-surfaceRef>` (stack vertically in the worker column without stealing focus). Four iterations: (1) always-right → width crush, (2) `new-split` with buggy branch condition → wrong path, (3) `focus-pane` + `new-pane` → works but steals focus across workspaces, (4) `new-split --surface` with clean condition → correct stacking, no focus steal. AgentInfo tracks `surfaceRef` (for read-screen/send/close/split-targeting) and `paneRef` (for layout operations). Prompt → temp .md file → `@file` ref → single chained `cd && pi; rm` command via `cmux send`.
 - Session cleanup: `session_shutdown` kills all agents, clears fleet
 
-**Completion detection via file-based IPC (LIVE).** Workers write status files to `$TMPDIR/pi-fleet/<agentId>.json` on lifecycle events; orchestrator polls the directory every 3s. `PI_CMUX_AGENT_ID` env var passes agent identity at spawn. Three write points: `agent_start` → `"running"`, `agent_end` → `"idle"` (with turnCount), `tool_execution_start` for MCQ → `"needs-input"`. `session_shutdown` clears the file. Orchestrator reads via `readFleetStatus(id)` — if status is `"idle"` or `"needs-input"`, marks agent idle and fires `pi.sendMessage({customType:"agent-completion", triggerTurn:true})` into the orchestrator session. The `triggerTurn` flag wakes the LLM — infrastructure-initiated turns, not LLM-initiated polls. 5s grace period after spawn (shorter than the old 15s — files appear faster than ghostty surface init). Self-stops when fleet is empty. **Replaced screen scraping** (`97c52d5`): the original approach used `read-screen` + regex (HAS_PI_FOOTER, IS_WORKING, IDLE_SHELL_RE) + debounce counters. Failed because ghostty surfaces for programmatically created terminals don't initialize reliably — `read-screen` returns empty/stale content. File IPC eliminates all regex, debounce, and surface-init dependencies. Workers declare their own state with certainty. This is pi-cmux's first use of Pi's message API (previously sidebar-only) and the first file-based IPC — the same pattern (filesystem as coordination bus) scales to shared stores in Phase 3.
+**Completion detection via file-based IPC (LIVE).** Workers write status files to `$TMPDIR/pi-fleet/<agentId>.json` on lifecycle events; orchestrator polls the directory every 3s. `PI_CMUX_AGENT_ID` env var passes agent identity at spawn. Three write points: `agent_start` → `"running"`, `agent_end` → `"idle"` (with turnCount), `tool_execution_start` for MCQ → `"needs-input"`. `session_shutdown` clears the file. Orchestrator reads via `readFleetStatus(id)` — if status is `"idle"` or `"needs-input"`, marks agent idle and fires `pi.sendMessage({customType:"agent-completion", triggerTurn:true})` into the orchestrator session. The `triggerTurn` flag wakes the LLM — infrastructure-initiated turns, not LLM-initiated polls. 5s grace period after spawn (shorter than the old 15s — files appear faster than ghostty surface init). Self-stops when fleet is empty. **Replaced screen scraping** (`97c52d5`): the original approach used `read-screen` + regex (HAS_PI_FOOTER, IS_WORKING, IDLE_SHELL_RE) + debounce counters. Failed because ghostty surfaces for programmatically created terminals don't initialize reliably — `read-screen` returns empty/stale content. File IPC eliminates all regex, debounce, and surface-init dependencies. Workers declare their own state with certainty. This is pi-cmux-subagents' use of Pi's message API for orchestrator-directed signals, while pi-cmux handles the worker-side IPC writes. The first file-based IPC — the same pattern (filesystem as coordination bus) scales to shared stores in Phase 3.
 
 ## Layer 3: pi-tasks (Orchestration Logic) — EXTEND
 
@@ -134,7 +143,7 @@ Visible from any workspace — the quiet signal that doesn't require switching c
 - pi-cmux renders ALL status through `cmux sidebar <key> <value>` CLI calls
 - Visible from any workspace (switch workspaces, see other agents' sidebar)
 - Per-workspace: each agent shows its OWN status (Running/Idle/Needs input, tool activity, session name)
-- ~1317 lines of extension code (grew from ~760 during attention model refinement → ~1199 with fleet tools → ~1194 after hive workspace simplification → ~1249 with debounce + human-blocking tools → ~1283 with structured fleet logging and pnMatch scoping fix → ~1317 with file-based IPC replacing read-screen polling)
+- ~831 lines in pi-cmux base (grew from ~760 during attention model refinement → peaked at ~1317 with fleet tools + IPC → split to 831 after fleet extraction to pi-cmux-subagents). Fleet tools: ~488 lines in pi-cmux-subagents.
 
 ### 2. Pi TUI Widget — In-Session Aggregate View
 
@@ -151,7 +160,7 @@ The fleet dashboard needs BOTH surfaces:
 - **The orchestrator** aggregates all workers' status into a widget in ITS session (Phase 2 — requires `ctx.ui.setWidget()` which pi-cmux doesn't use yet)
 - **Fleet alerts** (completions, failures, stuck agents) arrive via `pi.sendMessage()` into the orchestrator session — **BRIDGED** by completion polling (`pi.sendMessage({customType:"agent-completion", triggerTurn:true})`)
 
-The completion polling loop crossed the first bridge (`6f9387e` screen scraping → `97c52d5` file-based IPC): pi-cmux now uses `pi.sendMessage()` to wake the orchestrator when workers finish. The IPC layer also provides the first cross-process data channel — workers write, orchestrator reads — which is the embryonic form of the shared coordination bus in Phase 3. Remaining: `ctx.ui.setWidget()` for the aggregate dashboard view. The gremlin extension's `renderWidget()` pattern is the template for that.
+The completion polling loop crossed the first bridge (`6f9387e` screen scraping → `97c52d5` file-based IPC → `d31dc5e`/`769d0af` package split): workers write status via pi-cmux lifecycle hooks, pi-cmux-subagents reads those files and uses `pi.sendMessage()` to wake the orchestrator when workers finish. The IPC layer also provides the first cross-process data channel — workers write, orchestrator reads — which is the embryonic form of the shared coordination bus in Phase 3. Remaining: `ctx.ui.setWidget()` for the aggregate dashboard view. The gremlin extension's `renderWidget()` pattern is the template for that.
 
 ## Per-Workspace Attention Contract (updated 2026-03-19)
 
